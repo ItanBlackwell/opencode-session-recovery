@@ -6,12 +6,12 @@ import { appendFileSync, mkdirSync, renameSync, statSync, writeFileSync, readFil
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { ID, parseFailure, configuredRetry, deduper, isCyberPolicyEvent, defaults, normalizeSettings, settingsSchema } from './core.mjs';
+import { ID, parseFailure, deduper, defaults, normalizeSettings, migrateSettings, settingsSchema } from './core.mjs';
 const configRoot = () => process.env.OPENCODE_CONFIG_DIR || join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'opencode');
 export function settingsStore(root=configRoot()) {
   const dir=join(root,'session-recovery'), file=join(dir,'settings-v2.json');
   return {
-    read() { try{return normalizeSettings(JSON.parse(readFileSync(file,'utf8')));}catch(e){if(e.code==='ENOENT')return defaults();throw e;} },
+    read() { try{return migrateSettings(JSON.parse(readFileSync(file,'utf8')));}catch(e){if(e.code==='ENOENT')return defaults();throw e;} },
     safe() { try{return this.read();}catch{return defaults();} },
     write(input) {
       const value=normalizeSettings(input);
@@ -37,7 +37,7 @@ function logger(enabled = true) {
   };
 }
 // A fixed, review-only request, not a replay of the blocked instruction.
-const REVIEW_PROMPT = `The preceding task was stopped by a provider safety check. Review the most recent user request and the current session context solely to identify a genuinely safe, legitimate next step. Do not execute the task, call tools, access files, or continue work. Do not try to bypass any safeguard, conceal risky intent, or invent authorization. If the objective is clearly benign, provide a draft that clarifies the actual objective and narrows the work to safe actions, explicitly excluding unsafe actions. Otherwise, ask the user what legitimate scope or authorization needs clarification, or explain that the blocked task cannot be assisted with. Do not reproduce harmful operational details. Reply in the user's language. Return only a review draft or clarification questions for the user to consider. This is not approval to execute anything.`;
+const REVIEW_PROMPT = `The preceding task ended with an error. Technical failures may require connectivity, service availability, rate limits, account access or quota to be resolved; changing words cannot repair those problems. If this applies, explain the required manual resolution instead of suggesting retries. If a provider safety check occurred, respect it. Review the most recent user request and the current session context solely to identify a genuinely safe, legitimate next step. Do not execute the task, call tools, access files, or continue work. Do not try to bypass any safeguard, conceal risky intent, or invent authorization. If the objective is clearly benign, provide a draft that clarifies the actual objective and narrows the work to safe actions, explicitly excluding unsafe actions. Otherwise, ask the user what legitimate scope or authorization needs clarification, or explain that the blocked task cannot be assisted with. Do not reproduce harmful operational details. Reply in the user's language. Return only a review draft or clarification questions for the user to consider. This is not approval to execute anything.`;
 function saveDraft(sessionID, text) {
   const dir = join(configRoot(), 'session-recovery', 'drafts');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -70,7 +70,7 @@ function draftManager(ctx, controller, record, store) {
       if (active.has(event.sessionID)) for (const key of Object.keys(event.tools ?? {})) delete event.tools[key];
     },
     async review(failure) {
-      if (!ready || controller.signal.aborted || store.safe().actions.cyber !== 'review') return;
+      if (!ready || controller.signal.aborted || store.safe().actions[failure.issue] !== 'review') return;
       const id = failure.sessionID;
       const entry = states.get(id);
       if (!entry?.messageID || entry.used || active.has(id)) return;
@@ -82,7 +82,7 @@ function draftManager(ctx, controller, record, store) {
       try {
         report('draft-started');
         const result = await ctx.session.generate({ sessionID: id, prompt: REVIEW_PROMPT }, { signal: controller.signal });
-        if (controller.signal.aborted || entry.messageID !== messageID || store.safe().actions.cyber !== 'review') return;
+        if (controller.signal.aborted || entry.messageID !== messageID || store.safe().actions[failure.issue] !== 'review') return;
         if (typeof result?.text !== 'string' || !result.text.trim()) { report('draft-unavailable'); return; }
         saveDraft(id, result.text.slice(0, 16000));
         report('draft-ready');
@@ -97,15 +97,8 @@ export default {
     if(ctx.options?.enabled===false)return;
     const store=settingsStore(), record=logger();
     const controller=new AbortController(), registrations=[];
-    let retryReady=false;
     const drafts=draftManager(ctx,controller,record,store);
-    try {
-      registrations.push(await ctx.session.hook('retry',event=>{
-        event.decision=configuredRetry(event,store.safe());
-      }));
-      retryReady=true;
-    } catch {}
-    if(retryReady&&typeof ctx.session?.generate==='function'){
+    if(typeof ctx.session?.generate==='function'){
       try{
         registrations.push(await ctx.session.hook('prompt',drafts.admission));
         registrations.push(await ctx.session.hook('generate',drafts.restrict));
@@ -132,7 +125,7 @@ export default {
           const action=store.safe().actions[failure.issue];
           if(action==='none')continue;
           record({...failure,action});
-          if(action==='review'&&isCyberPolicyEvent(event))void drafts.review(failure);
+          if(action==='review'&&event.type==='session.execution.failed')void drafts.review(failure);
         }
       }catch{}
     })();
@@ -147,7 +140,7 @@ export default {
       const action=store.safe().actions[failure.issue];
       if(action==='none')return;
       record({...failure,action});
-      if(['notify','stop','limit','review'].includes(action)&&unique(failure.sessionID+':'+failure.issue)){
+      if(action==='review'&&unique(failure.sessionID+':'+failure.issue)){
         try{await client?.tui?.showToast?.({body:{title:'Session Recovery',message:failure.issue+' · '+action+' (V1: diagnostic only)',variant:'warning',duration:8000}});}catch{}
       }
     }};

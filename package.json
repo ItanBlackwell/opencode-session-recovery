@@ -1,7 +1,7 @@
 {
   "name": "opencode-session-recovery",
-  "version": "0.1.2",
-  "description": "Configurable session diagnostics and native retry handling for OpenCode",
+  "version": "0.1.3",
+  "description": "Optional review-only clarification drafts for interrupted OpenCode sessions",
   "type": "module",
   "private": true,
   "license": "MPL-2.0",

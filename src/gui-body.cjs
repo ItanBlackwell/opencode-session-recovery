@@ -8,18 +8,18 @@ const {createSignal,createMemo,createEffect,createComponent,onMount,onCleanup,Sh
 const metadata=__METADATA__;
 const REPO='https://github.com/ItanBlackwell/opencode-session-recovery';
 const UpdateStatus=Schema.Struct({mode:Schema.String,state:Schema.String,version:Schema.NullOr(Schema.String),checkedAt:Schema.Number,errorCode:Schema.NullOr(Schema.String)});
-const Updates=Ipc.define({id:'session-recovery.updates.v1',state:UpdateStatus,methods:{
+const Updates=Ipc.define({id:ID+'.updates.v1',state:UpdateStatus,methods:{
   get:{output:UpdateStatus},check:{output:UpdateStatus},install:{output:UpdateStatus},
   setMode:{input:Schema.Struct({mode:Schema.String}),output:UpdateStatus}
 }});
-const issueLabels={
+const issueCodes={
   cyber:'cyber_policy',
-  policy:'content_policy_violation · safety_violation · policy_violation · content_filter · moderation_blocked',
-  network:'ECONNRESET · ETIMEDOUT · EAI_AGAIN · socket hang up · network error',
-  server:'HTTP 500 / 502 / 503 / 504 · overloaded',
+  policy:'content_policy_violation · content_filter',
+  network:'ECONNRESET · ETIMEDOUT · EAI_AGAIN',
+  server:'HTTP 5xx',
   rate:'HTTP 429 · rate_limit_exceeded',
   auth:'HTTP 401 / 403 · invalid_api_key',
-  quota:'insufficient_quota · quota_exceeded · billing_hard_limit'
+  quota:'insufficient_quota · quota_exceeded'
 };
 exports.default=Plugin.define({
   i18n,
@@ -32,7 +32,7 @@ exports.default=Plugin.define({
   setup(ctx){
     if(ctx.options?.enabled===false)return;
     const ui=ctx.ui, t=key=>ctx.t(key);
-    const title=key=>issueLabels[key]??t('unknown');
+    const title=key=>t(key);
     const {Rpc}=require('@opencode/plugin/rpc');
     const Settings=settingsSchema(Rpc);
     const client=()=>ctx.client.rpc(Settings);
@@ -48,8 +48,8 @@ exports.default=Plugin.define({
         try{
           const policy=normalizeSettings(await client().settings({}));
           const action=policy.actions[failure.issue];
-          if(!active||!['notify','stop','limit','review'].includes(action)||!unique(failure.sessionID+':'+failure.issue))return;
-          ctx.toast.show({title:t('title')+': '+title(failure.issue),description:t(action)+' · '+failure.sessionID+(action==='review'?' · session-recovery/drafts/':''),variant:'error',persistent:['cyber','policy'].includes(failure.issue),duration:8000});
+          if(!active||action!=='review'||!unique(failure.sessionID+':'+failure.issue))return;
+          ctx.toast.show({title:t('title')+': '+title(failure.issue),description:t('reviewHelp')+' · '+failure.sessionID+' · session-recovery/drafts/',variant:'error',persistent:['cyber','policy'].includes(failure.issue),duration:8000});
         }catch{}
       };
       const stops=[];
@@ -118,16 +118,13 @@ exports.default=Plugin.define({
       const Button=(label,fn,disabled=()=>false,variant)=>make(ui.Button,{size:'small',variant,get disabled(){return disabled();},onClick:fn,get children(){return t(label);}});
       const selectAction=key=>make(ui.SettingsRow,{
         id:key,get title(){return title(key);},
-        get description(){return key==='cyber'&&config()?.actions.cyber==='review'?t('previewOnly')+' · session-recovery/drafts/':undefined;},
+        get description(){return issueCodes[key];},
         get children(){return make(ui.Select,{
           get label(){return title(key);},get disabled(){return busy();},
           get value(){return config()?.actions[key]??'none';},
           get options(){return choices[key].map(value=>({value,label:t(value)}));},
           onChange:value=>{if(choices[key].includes(value)&&config()&&!busy())setConfig(old=>({...old,actions:{...old.actions,[key]:value}}));}
         });}
-      });
-      const retryRow=()=>make(ui.SettingsRow,{id:'maxRetries',get title(){return t('maxRetries');},
-        get children(){return make(ui.Select,{get label(){return t('maxRetries');},get disabled(){return busy();},get value(){return String(config()?.maxNativeRetries??3);},options:Array.from({length:10},(_,i)=>({value:String(i+1),label:String(i+1)})),onChange:value=>{const n=Number(value);if(config()&&!busy()&&Number.isInteger(n)&&n>=1&&n<=10)setConfig(old=>({...old,maxNativeRetries:n}));}});}
       });
       function footer(){
         const element=document.createElement('footer');
@@ -146,7 +143,7 @@ exports.default=Plugin.define({
         get actions(){return make(Show,{get when(){return dirty();},get children(){return [Button('common.cancel',cancel,busy),Button('common.save',()=>void save(),()=>busy()||!dirty(),'contrast')];}});},
         get children(){return [
           make(Show,{get when(){return error();},get children(){return make(ui.SettingsSection,{get children(){return make(ui.SettingsRow,{get title(){return t('common.requestFailed');},get children(){return Button('common.retry',()=>void load(),busy);}});}});}}),
-          make(Show,{get when(){return config();},get fallback(){return !error()&&ui.Loader?make(ui.Loader,{}):undefined;},get children(){return make(ui.SettingsSection,{get title(){return t('errorHandling');},get children(){return [...issueKeys.map(selectAction),make(Show,{get when(){return Object.values(config().actions).includes('limit');},get children(){return retryRow();}})];}});}}),
+          make(Show,{get when(){return config();},get fallback(){return !error()&&ui.Loader?make(ui.Loader,{}):undefined;},get children(){return make(ui.SettingsSection,{get title(){return t('errorHandling');},get description(){return t('reviewHelp')+' · session-recovery/drafts/';},get children(){return issueKeys.map(selectAction);}});}}),
           make(ui.SettingsSection,{get title(){return t('updates')+' · v'+metadata.version;},get children(){return [
             make(ui.SettingsRow,{id:'updates',get title(){return t('updates');},get description(){return t('helpUpdate');},get children(){return make(ui.Select,{get label(){return t('updates');},get disabled(){return updateDisabled();},get value(){return updates()?.mode??'notify';},get options(){return [{value:'notify',label:t('notify')},{value:'auto',label:t('automatic')},{value:'manual',label:t('manual')}];},onChange:mode=>void update(c=>c.setMode({mode}))});}}),
             make(ui.SettingsRow,{get title(){return updateDescription()||t('updates');},get children(){return [
@@ -158,7 +155,7 @@ exports.default=Plugin.define({
         ];}
       });
     }
-    ctx.add(SettingsPage,()=>({id:'session-recovery',icon:'server',title:t('title'),entries:[...issueKeys.map(key=>({id:key,title:title(key),keywords:t('title')+' '+title(key)})),{id:'maxRetries',title:t('maxRetries')},{id:'updates',title:t('updates')}],render:()=>make(Page,{})}));
+    ctx.add(SettingsPage,()=>({id:'session-recovery',icon:'server',title:t('title'),entries:[...issueKeys.map(key=>({id:key,title:title(key),keywords:t('title')+' '+title(key)})),{id:'updates',title:t('updates')}],render:()=>make(Page,{})}));
     if(Command)ctx.add(Command,()=>({id:'open-session-recovery-settings',title:t('title'),run:()=>ctx.layout.settings('session-recovery')}));
   }
 });
