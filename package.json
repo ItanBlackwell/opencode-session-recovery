@@ -1,6 +1,6 @@
 {
   "name": "opencode-session-recovery",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Configurable, bounded recovery actions for interrupted OpenCode sessions",
   "type": "module",
   "private": true,

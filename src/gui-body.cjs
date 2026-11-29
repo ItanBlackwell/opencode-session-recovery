@@ -40,6 +40,62 @@ exports.default=Plugin.define({
     const Settings=settingsSchema(Rpc);
     const client=()=>ctx.client.rpc(Settings);
     const unique=deduper();
+    // One renderer claim at a time; the server lease prevents duplicates across windows.
+    let reviewAlive=true,reviewPolling=false,reviewTimer;
+    const waitingNotices=new Map();
+    function notice(token,message){
+      if(waitingNotices.has(token))return;
+      waitingNotices.set(token,true);
+      if(waitingNotices.size>256)waitingNotices.delete(waitingNotices.keys().next().value);
+      ctx.toast.show({title:t('review'),description:message,persistent:true,variant:'default'});
+    }
+    const sameVisit=session=>{
+      const current=ctx.sessions?.current?.();
+      return !!current&&current.key===session.key&&current.id===session.id&&current.visit===session.visit&&current.server?.id==='sidecar'&&!current.pending;
+    };
+    async function pollReview(){
+      if(!reviewAlive||reviewPolling)return;
+      const session=ctx.sessions?.current?.();
+      if(!session||session.server?.id!=='sidecar'||session.pending||!session.id)return;
+      reviewPolling=true;
+      let lease,shown=false,rpc;
+      try{
+        rpc=client();
+        if(typeof rpc.reviewRead!=='function')return;
+        const pending=await rpc.reviewRead({sessionID:session.id});
+        if(!reviewAlive||!sameVisit(session)||!pending||['none','working'].includes(pending.status)||!pending.token)return;
+        if(pending.status==='task'&&!availableComposer(ctx,session)){
+          notice(pending.token,t('reviewWait'));
+          return;
+        }
+        lease=await rpc.reviewClaim({sessionID:session.id,token:pending.token});
+        if(!lease?.lease||!reviewAlive||!sameVisit(session))return;
+        if(lease.status==='task'){
+          const composer=availableComposer(ctx,session);
+          if(!composer){notice(lease.token,t('reviewWait'));return;}
+          // Insert, never replace an existing draft or send a message.
+          composer.insert(lease.text);
+          shown=true;
+          ctx.toast.show({title:t('review'),description:t('reviewReady'),variant:'success',duration:8000});
+        }else if(lease.status==='questions'||lease.status==='unavailable'){
+          // These are not executable requests. Never put them in the input field.
+          ctx.toast.show({title:t('review'),description:lease.text||t('reviewStopped'),persistent:true,variant:'default'});
+          shown=true;
+        }else if(lease.status==='stopped'){
+          ctx.toast.show({title:t('review'),description:t('reviewStopped'),persistent:true,variant:'error'});
+          shown=true;
+        }
+      }catch{}
+      finally{
+        if(lease?.lease&&rpc)try{await rpc.reviewFinish({sessionID:session.id,token:lease.token,lease:lease.lease,shown});}catch{}
+        reviewPolling=false;
+      }
+    }
+    if(ctx.sessions?.current&&ctx.screen?.current){
+      reviewTimer=setInterval(()=>void pollReview(),1500);
+      void pollReview();
+      onCleanup(()=>{reviewAlive=false;clearInterval(reviewTimer);});
+    }
     // Always consult saved settings. Unavailable RPC means no notification.
     createEffect(()=>{
       const data=ctx.servers.get('sidecar')?.data;
@@ -52,7 +108,7 @@ exports.default=Plugin.define({
           const policy=normalizeSettings(await client().settings({}));
           const action=policy.actions[failure.issue];
           if(!active||!action||action==='none'||!unique(failure.sessionID+':'+failure.issue+':'+action))return;
-          ctx.toast.show({title:t('title')+': '+title(failure.issue),description:(action==='review'?t('reviewHelp')+' · session-recovery/drafts/':action==='diagnose'?t(recommendations[failure.issue]):action==='retry'?t('retryHelp'):action==='compact'?t('compactHelp'):t('notify'))+' · '+failure.sessionID,variant:'error',persistent:['cyber','policy'].includes(failure.issue),duration:8000});
+          ctx.toast.show({title:t('title')+': '+title(failure.issue),description:(action==='review'?t('reviewHelp'):action==='diagnose'?t(recommendations[failure.issue]):action==='retry'?t('retryHelp'):action==='compact'?t('compactHelp'):t('notify'))+' · '+failure.sessionID,variant:'error',persistent:['cyber','policy'].includes(failure.issue),duration:8000});
         }catch{}
       };
       const stops=[];

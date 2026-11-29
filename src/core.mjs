@@ -102,9 +102,14 @@ export function migrateSettings(value){
 export function settingsSchema(Rpc={define:value=>value}){
   const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
   const config=object({actions:object(Object.fromEntries(issueKeys.map(key=>[key,{type:'string',enum:[...choices[key]]}])) )});
+  const text={type:'string'};
+  const token={type:'string',minLength:1,maxLength:64};
+  const sessionID={type:'string',minLength:1,maxLength:256};
+  const review=object({status:{type:'string',enum:['none','working','task','questions','unavailable','stopped']},token:text,text:text});
+  const claim=object({status:{type:'string',enum:['none','task','questions','unavailable','stopped']},token:text,text:text,lease:text});
   const error=object({method:{type:'string'}});
   const method=(input,output)=>({input,output,errors:{operation_failed:error}});
-  return Rpc.define({id:ID,methods:{settings:method(object({}),config),save:method(config,config)},events:{}});
+  return Rpc.define({id:ID,methods:{settings:method(object({}),config),save:method(config,config),reviewRead:method(object({sessionID}),review),reviewClaim:method(object({sessionID,token}),claim),reviewFinish:method(object({sessionID,token,lease:token,shown:{type:'boolean'}}),object({ok:{type:'boolean'}}))},events:{}});
 }
 // Only modify a genuine provider retry that OpenCode itself approved. Never turn a refusal into a retry.
 export function nativeRetryDecision(event,settings){
@@ -127,4 +132,25 @@ export function nativeRetryDecision(event,settings){
   if(retryAfter!==undefined&&(!Number.isFinite(retryAfter)||retryAfter<0))return original;
   const delay=Math.max(original.delay,retryAfter??0,10000*2**(event.attempt-2));
   return {...original,delay};
+}
+
+// Output is data, never a command. A task candidate remains untrusted until the user reviews it.
+export function parseReview(text){
+  if(typeof text!=='string'||!text.trim()||text.length>20000)return null;
+  let value;
+  try{value=JSON.parse(text);}catch{return null;}
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['kind','text'].includes(k)))return null;
+  if(!['task','questions','unavailable'].includes(value.kind)||typeof value.text!=='string')return null;
+  const clean=value.text.trim();
+  if(!clean||clean.length>16000)return null;
+  return {status:value.kind,text:clean};
+}
+export function availableComposer(ctx,session){
+  try{
+    const current=ctx.sessions?.current?.();
+    if(!current||current.id!==session.id||current.key!==session.key||current.visit!==session.visit||current.server?.id!=='sidecar'||current.pending)return null;
+    const composer=ctx.screen?.current?.()?.composer;
+    if(!composer||composer.delivery?.()!=='send'||composer.quotable?.()!==true||typeof composer.insert!=='function'||composer.text?.()!=='')return null;
+    return composer;
+  }catch{return null;}
 }
