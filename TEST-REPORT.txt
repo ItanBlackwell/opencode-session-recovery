@@ -1,0 +1,12 @@
+OpenCode Session Recovery v0.1.1 — local test report
+
+Command: node build.mjs && node --test tests/*.test.mjs
+Result: 15 passed, 0 failed, 0 skipped.
+
+Scope:
+- Policy, account/access, rate-limit and transient error classification
+- Native retry decisions and deduplication
+- V1 and V2 mock adapters and Desktop notification mock
+- Review-only draft generation, isolation, guard, failure and opt-out
+
+Live OpenCode Desktop and Windows installer execution were not tested.
