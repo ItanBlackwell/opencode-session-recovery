@@ -2,11 +2,11 @@
 
 Configurable, bounded recovery actions for OpenCode Desktop (V2).
 
-**v0.1.4 (alpha).** Every category defaults to Nothing. Only actions suitable for the category are displayed.
+**v0.1.5 (alpha).** Every category defaults to Nothing. Only actions suitable for the category are displayed.
 
 | Category | Optional actions (in addition to Nothing) |
 | --- | --- |
-| Cybersecurity restriction, other content restriction | Rephrase (manual-review draft), Notify, Diagnose |
+| Cybersecurity restriction, other content restriction | Clarify task (manual review), Notify, Diagnose |
 | Network, provider server unavailable, request rate limit | Retry with backoff, Notify, Diagnose |
 | Authentication, usage quota | Notify, Diagnose |
 | Context window full | Compact context, Notify, Diagnose |
@@ -18,7 +18,7 @@ Configurable, bounded recovery actions for OpenCode Desktop (V2).
 
 **Diagnose:** classifies structured errors and stores a category-specific recommendation (e.g. check account access, quota, connection, permissions or tool result). The Desktop notification shows the recommendation. No diagnostic network probes, tool execution or LLM calls. **Notify** shows the category/action without diagnostic advice.
 
-**Rephrase:** requests one review-only clarification draft from the current agent for a selected content-policy category. It is not a retry or approval; the model may decline and provider safeguards remain in force. Tools are disabled through the generate hook. Nothing is automatically resubmitted; drafts are written to `session-recovery/drafts/` for manual inspection. Failed generation is not retried by this plugin.
+**Clarify task:** requests one review-only clarification following an observed terminal content-policy failure. The agent is asked to remove unsafe operations and dependencies, preserve legitimate objectives, and ask questions or decline when appropriate. Tools are disabled through the generate hook. Provider safeguards remain active. The result is delivered via RPC to the original Desktop session, not written to a draft file. A proposed task is inserted only into an empty, idle, non-shell composer in the matching session; the user must review and send it manually. Questions, refusals and unavailable results are shown as notifications. The plugin never submits the proposed task. Pending results expire after 15 minutes or a server restart; opening another session or entering text will not cause that text to be overwritten. New user input invalidates old pending results. A repeated policy failure before a successful observed execution stops further clarification and notifies the user. Failed clarification generation is not retried. Existing drafts from previous versions are left untouched.
 
 ## Install
 

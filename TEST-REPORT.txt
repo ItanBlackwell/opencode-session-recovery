@@ -1,1 +1,2 @@
-v0.1.4: synthetic recovery action tests, GUI mock and Windows installer smoke tests are defined in CI. See the matching commit's GitHub Actions run for verified results. Live OpenCode Desktop is not tested.
+Session Recovery 0.1.5
+Run npm test for synthetic core, server and GUI tests. Windows/Linux workflow validates packaging and installation. Live OpenCode Desktop/provider integration is not covered by these mocked tests.
