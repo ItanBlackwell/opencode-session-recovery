@@ -3,82 +3,130 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file, see https://mozilla.org/MPL/2.0/.
 const ID = 'opencode-session-recovery';
-const FAILURE_EVENTS = new Set(['session.error', 'session.execution.failed', 'session.step.failed']);
-// Examine only structured error fields, never chat messages, tool output or request bodies.
-function errorFields(error, depth = 0, seen = new Set()) {
-  if (typeof error === 'string') return [error.slice(0, 8192)];
-  if (typeof error === 'number') return [String(error)];
-  if (!error || typeof error !== 'object' || depth > 5 || seen.has(error)) return [];
+const FAILURE_EVENTS = new Set(['session.error','session.execution.failed','session.step.failed','session.tool.failed','session.compaction.failed']);
+const transientIssues = new Set(['network','server','rate']);
+// Read bounded error fields only. Provider response bodies are classification input, never persisted.
+function errorFields(error, depth=0, seen=new Set()) {
+  if(typeof error==='string')return [error.slice(0,8192)];
+  if(typeof error==='number')return [String(error)];
+  if(!error||typeof error!=='object'||depth>5||seen.has(error))return [];
   seen.add(error);
-  return ['code','type','name','message','status','statusCode','error','data','cause','reason','responseBody'].flatMap(key => {
-    try { return errorFields(error[key], depth + 1, seen); } catch { return []; }
+  return ['code','type','name','message','status','statusCode','error','data','cause','reason','responseBody','response','body'].flatMap(key=>{
+    try{return errorFields(error[key],depth+1,seen);}catch{return [];}
   });
 }
-function classify(error) {
-  const value = errorFields(error).join(' ').toLowerCase();
-  if (/\bcyber_policy\b|possible cybersecurity risk|\b(?:content_policy_violation|safety_violation|policy_violation|content_filter|moderation_blocked)\b/.test(value)) return 'policy';
-  if (/\b(?:401|403|unauthorized|forbidden|invalid_api_key|insufficient_quota|quota_exceeded|billing_hard_limit)\b/.test(value)) return 'account';
-  if (/\b(?:429|rate_limit_exceeded|rate limit|too many requests)\b/.test(value)) return 'rate-limit';
-  if (/\b(?:500|502|503|504|econnreset|etimedout|eai_again|socket hang up|network error|connection reset|service unavailable|gateway timeout|overloaded)\b/.test(value)) return 'transient';
+const cyberPattern=/\bcyber_policy\b|possible cybersecurity risk/;
+const policyPattern=/\b(?:content_policy_violation|safety_violation|policy_violation|content_filter|moderation_blocked|contentfiltererror)\b|provider\.content-filter\b|content policy|safety policy/;
+const quotaPattern=/\b(?:insufficient_quota|quota_exceeded|billing_hard_limit|subscription_sharing_usage_limit_exceeded|subscription_sharing_workplace_individual_usage_limit_exceeded)\b|provider\.(?:quota|chatgpt-limit|chatgpt-workspace-limit|free-limit|budget-limit|model-budget-limit|go-limit)\b|usage limit reached|spend limit/;
+const authPattern=/\b(?:401|403|unauthorized|forbidden|invalid_api_key)\b|provider\.auth\b/;
+const contextPattern=/\b(?:context_length_exceeded|model_context_window_exceeded|contextoverflowerror)\b|maximum context length|context window (?:is )?(?:exceeded|too small|full)|context length exceeded|input exceeds (?:the )?(?:maximum )?context/;
+function issueOf(error) {
+  const value=errorFields(error).join(' ').toLowerCase();
+  if(cyberPattern.test(value))return 'cyber';
+  if(policyPattern.test(value))return 'policy';
+  if(/permission\.rejected\b|permission denied by user/.test(value))return 'permission';
+  if(quotaPattern.test(value))return 'quota';
+  if(authPattern.test(value))return 'auth';
+  if(/\b429\b|provider\.rate-limit\b|rate_limit_exceeded|rate limit|too many requests/.test(value))return 'rate';
+  if(contextPattern.test(value)&&!/max[_ ]tokens must be less than|output token limit/.test(value))return 'context';
+  if(/tool\.execution\b|tool execution failed/.test(value))return 'tool';
+  if(/provider\.(?:transport|timeout)\b|\b(?:econnreset|etimedout|eai_again|econnrefused|enotfound)\b|socket hang up|network error|connection reset/.test(value))return 'network';
+  if(/provider\.internal\b|\b(?:500|502|503|504)\b|service unavailable|gateway timeout|overloaded/.test(value))return 'server';
   return 'unknown';
 }
-function parseFailure(event) {
-  if (!FAILURE_EVENTS.has(event?.type)) return null;
-  const data = event.data ?? event.properties ?? {};
-  const sessionID = data.sessionID ?? data.sessionId ?? data.info?.sessionID;
-  if (typeof sessionID !== 'string' || !sessionID || sessionID.length > 256) return null;
-  const error = data.error ?? data.failure ?? data.reason ?? data.info?.error;
-  return { sessionID, kind: classify(error), issue: issueOf(error), event: event.type };
+function classify(error) {
+  const issue=issueOf(error);
+  return ['cyber','policy'].includes(issue)?'policy':['auth','quota'].includes(issue)?'account':issue==='rate'?'rate-limit':['network','server'].includes(issue)?'transient':issue;
 }
-function deduper(windowMs = 15000, max = 512) {
-  const cache = new Map();
-  return (key, now = Date.now()) => {
-    const last = cache.get(key);
-    if (last !== undefined && now - last < windowMs) return false;
-    cache.delete(key); cache.set(key, now);
-    if (cache.size > max) cache.delete(cache.keys().next().value);
+function parseFailure(event) {
+  if(!FAILURE_EVENTS.has(event?.type))return null;
+  const data=event.data??event.properties??{};
+  const sessionID=data.sessionID??data.sessionId??data.info?.sessionID;
+  if(typeof sessionID!=='string'||!sessionID||sessionID.length>256)return null;
+  const error=data.error??data.failure??data.reason??data.info?.error;
+  const classified=issueOf(error);
+  // Tool errors are never treated as model transport failures. Preserve security/permission classifications.
+  const issue=event.type==='session.tool.failed'&&!['cyber','policy','permission'].includes(classified)?'tool':classified;
+  return {sessionID,kind:issue===classified?classify(error):issue,issue,event:event.type};
+}
+function deduper(windowMs=15000,max=512) {
+  const cache=new Map();
+  return (key,now=Date.now())=>{
+    const last=cache.get(key);
+    if(last!==undefined&&now-last<windowMs)return false;
+    cache.delete(key);cache.set(key,now);
+    if(cache.size>max)cache.delete(cache.keys().next().value);
     return true;
   };
 }
-const issueKeys = ['cyber','policy','network','server','rate','auth','quota','unknown'];
-const choices = Object.freeze(Object.fromEntries(issueKeys.map(key=>[key,Object.freeze(['none','review'])])));
-function issueOf(error) {
-  const kind = classify(error), value = errorFields(error).join(' ').toLowerCase();
-  if(kind==='policy') return /\bcyber_policy\b|possible cybersecurity risk/.test(value)?'cyber':'policy';
-  if(kind==='account') return /\b(?:insufficient_quota|quota_exceeded|billing_hard_limit)\b/.test(value)?'quota':'auth';
-  if(kind==='rate-limit') return 'rate';
-  if(kind==='transient') return /\b(?:econnreset|etimedout|eai_again|socket hang up|network error|connection reset)\b/.test(value)?'network':'server';
-  return 'unknown';
-}
-function defaults() { return { actions:Object.fromEntries(issueKeys.map(k=>[k,'none'])) }; }
-function normalizeSettings(value) {
-  if(!value || typeof value!=='object' || !value.actions || typeof value.actions!=='object') throw new Error('Invalid settings');
+const issueKeys=['cyber','policy','network','server','rate','auth','quota','context','tool','permission','unknown'];
+const choices=Object.freeze(Object.fromEntries(issueKeys.map(key=>[key,Object.freeze([
+  'none',
+  ...(['cyber','policy'].includes(key)?['review']:[]),
+  ...(transientIssues.has(key)?['retry']:[]),
+  ...(key==='context'?['compact']:[]),
+  'notify','diagnose'
+])])));
+const recommendations=Object.freeze({
+  cyber:'review_scope',policy:'review_scope',network:'check_connection',server:'check_provider',rate:'respect_rate_limit',
+  auth:'check_credentials',quota:'check_usage',context:'reduce_context',tool:'inspect_tool_result',
+  permission:'respect_permission',unknown:'inspect_error'
+});
+function defaults(){return {actions:Object.fromEntries(issueKeys.map(k=>[k,'none']))};}
+function normalizeSettings(value){
+  if(!value||typeof value!=='object'||!value.actions||typeof value.actions!=='object')throw new Error('Invalid settings');
   const result=defaults();
-  for(const key of issueKeys) {
+  for(const key of issueKeys){
     const action=value.actions[key];
-    if(!choices[key].includes(action)) throw new Error('Invalid action: '+key);
+    if(!choices[key].includes(action))throw new Error('Invalid action: '+key);
     result.actions[key]=action;
   }
   return result;
 }
-// Preserve the previous explicit review opt-in; obsolete actions never turn review on.
-function migrateSettings(value) {
-  if(!value || typeof value!=='object' || !value.actions || typeof value.actions!=='object')throw new Error('Invalid settings');
-  if(!Object.hasOwn(value,'maxNativeRetries'))return normalizeSettings(value);
-  const migrated=defaults();
-  for(const key of issueKeys){
+function migrateSettings(value){
+  if(!value||typeof value!=='object'||!value.actions||typeof value.actions!=='object')throw new Error('Invalid settings');
+  const oldKeys=issueKeys.filter(k=>!['context','tool','permission'].includes(k));
+  const legacy=oldKeys.every(k=>Object.hasOwn(value.actions,k))&&['context','tool','permission'].every(k=>!Object.hasOwn(value.actions,k));
+  if(!legacy)return normalizeSettings(value);
+  const result=defaults();
+  for(const key of oldKeys){
     const action=value.actions[key];
-    if(!['none','log','notify','stop','limit','review'].includes(action))throw new Error('Invalid legacy action: '+key);
-    if(action==='review')migrated.actions[key]='review';
+    if(!['none','review','log','notify','stop','limit'].includes(action))throw new Error('Invalid legacy action: '+key);
+    // Do not silently enable new generation or retry modes on upgrade.
+    if(action==='review'&&choices[key].includes('review'))result.actions[key]='review';
+    else if(action==='review')result.actions[key]='diagnose';
+    else if(action==='notify')result.actions[key]='notify';
   }
-  return migrated;
+  return result;
 }
-function settingsSchema(Rpc = {define: value => value}) {
+function settingsSchema(Rpc={define:value=>value}){
   const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
-  const config=object({actions:object(Object.fromEntries(issueKeys.map(key=>[key,{type:'string',enum:[...choices[key]]}])))});
+  const config=object({actions:object(Object.fromEntries(issueKeys.map(key=>[key,{type:'string',enum:[...choices[key]]}])) )});
   const error=object({method:{type:'string'}});
   const method=(input,output)=>({input,output,errors:{operation_failed:error}});
   return Rpc.define({id:ID,methods:{settings:method(object({}),config),save:method(config,config)},events:{}});
+}
+// Only modify a genuine provider retry that OpenCode itself approved. Never turn a refusal into a retry.
+function nativeRetryDecision(event,settings){
+  const original=event?.decision;
+  if(!original||original.retry!==true)return original;
+  const error=event.error;
+  if(!error||typeof error!=='object')return original;
+  const issue=issueOf(error);
+  if(!transientIssues.has(issue)||settings.actions[issue]!=='retry')return original;
+  const type=typeof error.type==='string'?error.type:'';
+  const status=error.status??error.statusCode;
+  const known=issue==='network'?['provider.transport','provider.timeout'].includes(type):
+    issue==='server'?type==='provider.internal'||(!type&&[500,502,503,504].includes(status)):
+    type==='provider.rate-limit'||(!type&&status===429);
+  if(!known)return original;
+  if(!Number.isSafeInteger(event.attempt)||event.attempt<2)return original;
+  if(event.attempt>4)return {retry:false};
+  if(!Number.isFinite(original.delay)||original.delay<0)return original;
+  const retryAfter=error.retryAfterMs;
+  if(retryAfter!==undefined&&(!Number.isFinite(retryAfter)||retryAfter<0))return original;
+  const delay=Math.max(original.delay,retryAfter??0,10000*2**(event.attempt-2));
+  return {...original,delay};
 }
 
 // Copyright (c) 2026 ItanBlackwell
@@ -108,7 +156,7 @@ export function settingsStore(root=configRoot()) {
 function logger(enabled = true) {
   const unique = deduper();
   return (failure) => {
-    if (!enabled || !unique(failure.sessionID + ':' + (failure.issue??failure.kind))) return;
+    if (!enabled || !unique(failure.sessionID + ':' + (failure.issue??failure.kind) + ':' + (failure.action??'') + ':' + (failure.event??'') + ':' + (failure.attempt??''))) return;
     try {
       const dir = join(configRoot(), 'session-recovery');
       mkdirSync(dir, { recursive: true });
@@ -135,7 +183,7 @@ function draftManager(ctx, controller, record, store) {
   function state(id) {
     if (!states.has(id)) {
       if (states.size >= maxSessions) return;
-      states.set(id, { messageID: undefined, used: false });
+      states.set(id, { messageID: undefined, used: false, compacted: false, nativeCompaction: false, started: false, unsafe: false });
     }
     return states.get(id);
   }
@@ -145,14 +193,40 @@ function draftManager(ctx, controller, record, store) {
       if (typeof event.sessionID !== 'string' || typeof event.messageID !== 'string' || !event.messageID) return;
       const entry = state(event.sessionID);
       if (entry && entry.messageID !== event.messageID) {
-        entry.messageID = event.messageID; entry.used = false;
+        entry.messageID = event.messageID; entry.used = false; entry.compacted = false; entry.nativeCompaction = false; entry.started = false; entry.unsafe = false;
+      }
+    },
+    lifecycle(event,failure) {
+      if(typeof event?.type!=='string')return;
+      const data=event.data??event.properties??{};
+      const entry=states.get(data.sessionID??data.sessionId??failure?.sessionID);
+      if(!entry)return;
+      if(event.type==='session.execution.started')entry.started=true;
+      if(event.type.startsWith('session.compaction.'))entry.nativeCompaction=true;
+      if(failure&&['cyber','policy','permission'].includes(failure.issue))entry.unsafe=true;
+      if(['session.execution.succeeded','session.execution.interrupted','session.execution.failed'].includes(event.type)){
+        const wasStarted=entry.started;
+        entry.started=false;
+        // Compaction is admitted only after an observed terminal execution, once per prompt,
+        // never after a safety refusal or a prior native compaction attempt.
+        if(failure?.issue==='context'&&wasStarted&&!entry.unsafe&&!entry.nativeCompaction&&!entry.compacted&&store.safe().actions.context==='compact'&&typeof ctx.session?.compact==='function'&&!controller.signal.aborted){
+          entry.compacted=true;
+          void (async()=>{
+            try{
+              await ctx.session.compact({sessionID:failure.sessionID,delivery:'queue'},{signal:controller.signal});
+              record({sessionID:failure.sessionID,issue:'context',kind:'context',action:'compact',event:'recovery.compaction.admitted'});
+            }catch{
+              if(!controller.signal.aborted)record({sessionID:failure.sessionID,issue:'context',kind:'context',action:'compact',event:'recovery.compaction.unavailable'});
+            }
+          })();
+        }
       }
     },
     restrict(event) {
       if (active.has(event.sessionID)) for (const key of Object.keys(event.tools ?? {})) delete event.tools[key];
     },
     async review(failure) {
-      if (!ready || controller.signal.aborted || store.safe().actions[failure.issue] !== 'review') return;
+      if (!ready || !['cyber','policy'].includes(failure.issue) || controller.signal.aborted || store.safe().actions[failure.issue] !== 'review') return;
       const id = failure.sessionID;
       const entry = states.get(id);
       if (!entry?.messageID || entry.used || active.has(id)) return;
@@ -180,11 +254,22 @@ export default {
     const store=settingsStore(), record=logger();
     const controller=new AbortController(), registrations=[];
     const drafts=draftManager(ctx,controller,record,store);
-    if(typeof ctx.session?.generate==='function'){
+    if(typeof ctx.session?.hook==='function'){
+      try{
+        registrations.push(await ctx.session.hook('retry',event=>{
+          const decision=nativeRetryDecision(event,store.safe());
+          if(decision===event.decision)return;
+          event.decision=decision;
+          const failure=parseFailure({type:'session.step.failed',data:{sessionID:event.sessionID,error:event.error}});
+          if(failure)record({...failure,action:'retry',event:'recovery.retry',attempt:event.attempt,retry:decision.retry,...(decision.retry?{delay:decision.delay}:{})});
+        }));
+      }catch{}
       try{
         registrations.push(await ctx.session.hook('prompt',drafts.admission));
-        registrations.push(await ctx.session.hook('generate',drafts.restrict));
-        drafts.enable();
+        if(typeof ctx.session.generate==='function'){
+          registrations.push(await ctx.session.hook('generate',drafts.restrict));
+          drafts.enable();
+        }
       }catch{}
     }
     if(ctx.rpc?.register){
@@ -203,10 +288,11 @@ export default {
       try{
         for await(const event of ctx.event.subscribe({signal:controller.signal})){
           const failure=parseFailure(event);
+          drafts.lifecycle(event,failure);
           if(!failure)continue;
           const action=store.safe().actions[failure.issue];
           if(action==='none')continue;
-          record({...failure,action});
+          record({...failure,action,...(action==='diagnose'?{recommendation:recommendations[failure.issue]}:{})});
           if(action==='review'&&event.type==='session.execution.failed')void drafts.review(failure);
         }
       }catch{}
@@ -221,8 +307,8 @@ export default {
       if(!failure)return;
       const action=store.safe().actions[failure.issue];
       if(action==='none')return;
-      record({...failure,action});
-      if(action==='review'&&unique(failure.sessionID+':'+failure.issue)){
+      record({...failure,action,...(action==='diagnose'?{recommendation:recommendations[failure.issue]}:{})});
+      if(action!=='none'&&unique(failure.sessionID+':'+failure.issue)){
         try{await client?.tui?.showToast?.({body:{title:'Session Recovery',message:failure.issue+' · '+action+' (V1: diagnostic only)',variant:'warning',duration:8000}});}catch{}
       }
     }};

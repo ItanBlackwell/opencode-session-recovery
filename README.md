@@ -1,37 +1,36 @@
 # OpenCode Session Recovery
 
-Optional review-only clarification drafts for interrupted OpenCode sessions.
+Configurable, bounded recovery actions for OpenCode Desktop (V2).
 
-[Releases](https://github.com/ItanBlackwell/opencode-session-recovery/releases) · [Issues](https://github.com/ItanBlackwell/opencode-session-recovery/issues)
+**v0.1.4 (alpha).** Every category defaults to Nothing. Only actions suitable for the category are displayed.
 
-**Version 0.1.3 (alpha).** Every error category offers two actions: Nothing (default) or Rephrase. Rephrase prepares a draft for manual review only; it does not automatically resubmit a task, bypass provider safeguards, change models, modify native retries or execute tools. Technical errors may require fixing the underlying issue before the agent can respond.
-
-## Windows installation
-
-Extract the entire archive, close OpenCode Desktop and its background server, and run `Install.cmd`. Restart OpenCode. Open Settings → Session Recovery, select actions, and Save. The portable installer preserves settings and backs up the existing package. No npm installation is required. If global discovery is unavailable, add `"./plugins/opencode-session-recovery"` to the existing `plugins` array in your OpenCode configuration, without duplicating entries.
-
-The configuration directory is `OPENCODE_CONFIG_DIR`, otherwise `XDG_CONFIG_HOME/opencode`, otherwise `~/.config/opencode`. Settings are stored in `session-recovery/settings-v2.json` via validated atomic writes. Previous explicit review settings remain enabled; obsolete log, notify, stop and limit settings migrate to Nothing. An invalid settings file fails closed; `enabled:false` in host options disables the plugin.
-
-## Error categories
-
-| Category | Examples |
+| Category | Optional actions (in addition to Nothing) |
 | --- | --- |
-| Cybersecurity restriction | cyber_policy |
-| Other content restriction | content_policy_violation, content_filter |
-| Connection problem | ECONNRESET, ETIMEDOUT, EAI_AGAIN |
-| Provider temporarily unavailable | HTTP 500/502/503/504 |
-| Too many requests | HTTP 429, rate_limit_exceeded |
-| Authentication or access problem | HTTP 401/403, invalid_api_key |
-| Usage limit or quota exhausted | insufficient_quota, quota_exceeded, billing_hard_limit |
-| Other error | Unrecognized structured failure |
+| Cybersecurity restriction, other content restriction | Rephrase (manual-review draft), Notify, Diagnose |
+| Network, provider server unavailable, request rate limit | Retry with backoff, Notify, Diagnose |
+| Authentication, usage quota | Notify, Diagnose |
+| Context window full | Compact context, Notify, Diagnose |
+| Tool error, permission denied, unknown error | Notify, Diagnose |
 
-Nothing leaves the host untouched. Rephrase requests one review-only clarification from the existing agent after a terminal V2 failure, provided a user prompt was observed and required prompt/generate hooks are available. The request asks for a genuinely safe next step, clarification questions, or an explanation of the underlying technical problem. A failed review is not retried. No tool calls are allowed during review. Drafts are saved to `session-recovery/drafts/` for manual inspection; no in-chat approval or automatic execution. The native provider safeguards remain in force. On V1, a selected action only logs a warning; generation is unavailable. Logs and drafts are local, and may be removed manually when no longer needed. Native retries are controlled entirely by OpenCode.
+**Retry:** adjusts only native retries already allowed by the OpenCode host for identified provider transport, timeout, internal and rate-limit failures. The first three retry attempts have minimum delays of 10, 20 and 40 seconds; longer host/provider delays are preserved, and further attempts are declined. The plugin never restarts a terminal session or submits its prompt again. It does not change providers, bypass policy restrictions, or replay tool operations.
 
-## Settings and updates
+**Compact context:** requests one native queued compaction per observed user prompt, only after a terminal context-overflow failure with a preceding execution-start event. Suppressed after a native compaction attempt or an observed policy/permission failure. Does not explicitly resume the original task. A rejected admission is not retried.
 
-The Desktop settings include human-readable error categories, two actions per category, all 63 locale IDs, and a copyright footer. The plugin uses its canonical ID for both settings RPC and Desktop IPC. OpenCode 2.2+ with its experimental GUI/RPC SDK is required. Technical error codes are shown as secondary information. Translations for low-resource languages may need native-speaker review.
+**Diagnose:** classifies structured errors and stores a category-specific recommendation (e.g. check account access, quota, connection, permissions or tool result). The Desktop notification shows the recommendation. No diagnostic network probes, tool execution or LLM calls. **Notify** shows the category/action without diagnostic advice.
 
-Updates use the same verified stable GitHub release mechanism as Temp Sanitize: manual, notify daily (default), or automatic. The Windows updater validates the exact versioned ZIP and SHA-256, extracts only allowlisted files and preserves settings/backups. A restart is required after installation. Updates cannot be installed until a stable release with matching assets exists.
+**Rephrase:** requests one review-only clarification draft from the current agent for a selected content-policy category. It is not a retry or approval; the model may decline and provider safeguards remain in force. Tools are disabled through the generate hook. Nothing is automatically resubmitted; drafts are written to `session-recovery/drafts/` for manual inspection. Failed generation is not retried by this plugin.
+
+## Install
+
+Extract the archive, close OpenCode Desktop and its server, run `Install.cmd`, restart. Select actions under Settings → Session Recovery and save. The Windows portable installer backs up the installed plugin and preserves settings. No npm installation is needed. If global plugin discovery is unavailable, add `"./plugins/opencode-session-recovery"` to the existing `plugins` configuration array without duplicating it.
+
+Settings and metadata logs are stored under `session-recovery/` in the OpenCode config directory (`OPENCODE_CONFIG_DIR`, otherwise `XDG_CONFIG_HOME/opencode`, otherwise `~/.config/opencode`). Raw error bodies, credentials and prompts are not logged. Old review settings for technical failures migrate to Diagnose; existing explicitly selected policy review settings remain selected. Old stop/limit/log settings become Nothing; old explicit Notify remains Notify. New categories default to Nothing. Invalid settings fail closed.
+
+## Compatibility and updates
+
+OpenCode 2.2+ with the experimental V2 GUI/RPC and relevant session hooks is required. V1 is diagnostic-only: no retry, generation or compaction API calls. All 63 locale IDs are included; translations for low-resource languages may need native-speaker review. The canonical IPC/RPC namespace fix is retained.
+
+Updates check stable GitHub releases and validate the archive and SHA-256. No automatic update is available until a stable matching release exists. Windows installation and packaging are checked in CI. The actual Desktop and provider behavior must still be validated in a live installation; synthetic tests use mocked host hooks and events.
 
 ## Development
 
@@ -41,8 +40,4 @@ npm test
 npm run portable
 ```
 
-CI builds and tests the bundles and Windows installer. Real Desktop integration requires a live installation.
-
-## License
-
-Copyright (c) 2026 ItanBlackwell. [MPL 2.0](LICENSE). Previous MIT and Temp Sanitize MIT notices are retained.
+Copyright (c) 2026 ItanBlackwell. [MPL 2.0](LICENSE). Previous MIT and Temp Sanitize MIT notices retained.

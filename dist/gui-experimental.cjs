@@ -3,82 +3,130 @@
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file, see https://mozilla.org/MPL/2.0/.
 const ID = 'opencode-session-recovery';
-const FAILURE_EVENTS = new Set(['session.error', 'session.execution.failed', 'session.step.failed']);
-// Examine only structured error fields, never chat messages, tool output or request bodies.
-function errorFields(error, depth = 0, seen = new Set()) {
-  if (typeof error === 'string') return [error.slice(0, 8192)];
-  if (typeof error === 'number') return [String(error)];
-  if (!error || typeof error !== 'object' || depth > 5 || seen.has(error)) return [];
+const FAILURE_EVENTS = new Set(['session.error','session.execution.failed','session.step.failed','session.tool.failed','session.compaction.failed']);
+const transientIssues = new Set(['network','server','rate']);
+// Read bounded error fields only. Provider response bodies are classification input, never persisted.
+function errorFields(error, depth=0, seen=new Set()) {
+  if(typeof error==='string')return [error.slice(0,8192)];
+  if(typeof error==='number')return [String(error)];
+  if(!error||typeof error!=='object'||depth>5||seen.has(error))return [];
   seen.add(error);
-  return ['code','type','name','message','status','statusCode','error','data','cause','reason','responseBody'].flatMap(key => {
-    try { return errorFields(error[key], depth + 1, seen); } catch { return []; }
+  return ['code','type','name','message','status','statusCode','error','data','cause','reason','responseBody','response','body'].flatMap(key=>{
+    try{return errorFields(error[key],depth+1,seen);}catch{return [];}
   });
 }
-function classify(error) {
-  const value = errorFields(error).join(' ').toLowerCase();
-  if (/\bcyber_policy\b|possible cybersecurity risk|\b(?:content_policy_violation|safety_violation|policy_violation|content_filter|moderation_blocked)\b/.test(value)) return 'policy';
-  if (/\b(?:401|403|unauthorized|forbidden|invalid_api_key|insufficient_quota|quota_exceeded|billing_hard_limit)\b/.test(value)) return 'account';
-  if (/\b(?:429|rate_limit_exceeded|rate limit|too many requests)\b/.test(value)) return 'rate-limit';
-  if (/\b(?:500|502|503|504|econnreset|etimedout|eai_again|socket hang up|network error|connection reset|service unavailable|gateway timeout|overloaded)\b/.test(value)) return 'transient';
+const cyberPattern=/\bcyber_policy\b|possible cybersecurity risk/;
+const policyPattern=/\b(?:content_policy_violation|safety_violation|policy_violation|content_filter|moderation_blocked|contentfiltererror)\b|provider\.content-filter\b|content policy|safety policy/;
+const quotaPattern=/\b(?:insufficient_quota|quota_exceeded|billing_hard_limit|subscription_sharing_usage_limit_exceeded|subscription_sharing_workplace_individual_usage_limit_exceeded)\b|provider\.(?:quota|chatgpt-limit|chatgpt-workspace-limit|free-limit|budget-limit|model-budget-limit|go-limit)\b|usage limit reached|spend limit/;
+const authPattern=/\b(?:401|403|unauthorized|forbidden|invalid_api_key)\b|provider\.auth\b/;
+const contextPattern=/\b(?:context_length_exceeded|model_context_window_exceeded|contextoverflowerror)\b|maximum context length|context window (?:is )?(?:exceeded|too small|full)|context length exceeded|input exceeds (?:the )?(?:maximum )?context/;
+function issueOf(error) {
+  const value=errorFields(error).join(' ').toLowerCase();
+  if(cyberPattern.test(value))return 'cyber';
+  if(policyPattern.test(value))return 'policy';
+  if(/permission\.rejected\b|permission denied by user/.test(value))return 'permission';
+  if(quotaPattern.test(value))return 'quota';
+  if(authPattern.test(value))return 'auth';
+  if(/\b429\b|provider\.rate-limit\b|rate_limit_exceeded|rate limit|too many requests/.test(value))return 'rate';
+  if(contextPattern.test(value)&&!/max[_ ]tokens must be less than|output token limit/.test(value))return 'context';
+  if(/tool\.execution\b|tool execution failed/.test(value))return 'tool';
+  if(/provider\.(?:transport|timeout)\b|\b(?:econnreset|etimedout|eai_again|econnrefused|enotfound)\b|socket hang up|network error|connection reset/.test(value))return 'network';
+  if(/provider\.internal\b|\b(?:500|502|503|504)\b|service unavailable|gateway timeout|overloaded/.test(value))return 'server';
   return 'unknown';
 }
-function parseFailure(event) {
-  if (!FAILURE_EVENTS.has(event?.type)) return null;
-  const data = event.data ?? event.properties ?? {};
-  const sessionID = data.sessionID ?? data.sessionId ?? data.info?.sessionID;
-  if (typeof sessionID !== 'string' || !sessionID || sessionID.length > 256) return null;
-  const error = data.error ?? data.failure ?? data.reason ?? data.info?.error;
-  return { sessionID, kind: classify(error), issue: issueOf(error), event: event.type };
+function classify(error) {
+  const issue=issueOf(error);
+  return ['cyber','policy'].includes(issue)?'policy':['auth','quota'].includes(issue)?'account':issue==='rate'?'rate-limit':['network','server'].includes(issue)?'transient':issue;
 }
-function deduper(windowMs = 15000, max = 512) {
-  const cache = new Map();
-  return (key, now = Date.now()) => {
-    const last = cache.get(key);
-    if (last !== undefined && now - last < windowMs) return false;
-    cache.delete(key); cache.set(key, now);
-    if (cache.size > max) cache.delete(cache.keys().next().value);
+function parseFailure(event) {
+  if(!FAILURE_EVENTS.has(event?.type))return null;
+  const data=event.data??event.properties??{};
+  const sessionID=data.sessionID??data.sessionId??data.info?.sessionID;
+  if(typeof sessionID!=='string'||!sessionID||sessionID.length>256)return null;
+  const error=data.error??data.failure??data.reason??data.info?.error;
+  const classified=issueOf(error);
+  // Tool errors are never treated as model transport failures. Preserve security/permission classifications.
+  const issue=event.type==='session.tool.failed'&&!['cyber','policy','permission'].includes(classified)?'tool':classified;
+  return {sessionID,kind:issue===classified?classify(error):issue,issue,event:event.type};
+}
+function deduper(windowMs=15000,max=512) {
+  const cache=new Map();
+  return (key,now=Date.now())=>{
+    const last=cache.get(key);
+    if(last!==undefined&&now-last<windowMs)return false;
+    cache.delete(key);cache.set(key,now);
+    if(cache.size>max)cache.delete(cache.keys().next().value);
     return true;
   };
 }
-const issueKeys = ['cyber','policy','network','server','rate','auth','quota','unknown'];
-const choices = Object.freeze(Object.fromEntries(issueKeys.map(key=>[key,Object.freeze(['none','review'])])));
-function issueOf(error) {
-  const kind = classify(error), value = errorFields(error).join(' ').toLowerCase();
-  if(kind==='policy') return /\bcyber_policy\b|possible cybersecurity risk/.test(value)?'cyber':'policy';
-  if(kind==='account') return /\b(?:insufficient_quota|quota_exceeded|billing_hard_limit)\b/.test(value)?'quota':'auth';
-  if(kind==='rate-limit') return 'rate';
-  if(kind==='transient') return /\b(?:econnreset|etimedout|eai_again|socket hang up|network error|connection reset)\b/.test(value)?'network':'server';
-  return 'unknown';
-}
-function defaults() { return { actions:Object.fromEntries(issueKeys.map(k=>[k,'none'])) }; }
-function normalizeSettings(value) {
-  if(!value || typeof value!=='object' || !value.actions || typeof value.actions!=='object') throw new Error('Invalid settings');
+const issueKeys=['cyber','policy','network','server','rate','auth','quota','context','tool','permission','unknown'];
+const choices=Object.freeze(Object.fromEntries(issueKeys.map(key=>[key,Object.freeze([
+  'none',
+  ...(['cyber','policy'].includes(key)?['review']:[]),
+  ...(transientIssues.has(key)?['retry']:[]),
+  ...(key==='context'?['compact']:[]),
+  'notify','diagnose'
+])])));
+const recommendations=Object.freeze({
+  cyber:'review_scope',policy:'review_scope',network:'check_connection',server:'check_provider',rate:'respect_rate_limit',
+  auth:'check_credentials',quota:'check_usage',context:'reduce_context',tool:'inspect_tool_result',
+  permission:'respect_permission',unknown:'inspect_error'
+});
+function defaults(){return {actions:Object.fromEntries(issueKeys.map(k=>[k,'none']))};}
+function normalizeSettings(value){
+  if(!value||typeof value!=='object'||!value.actions||typeof value.actions!=='object')throw new Error('Invalid settings');
   const result=defaults();
-  for(const key of issueKeys) {
+  for(const key of issueKeys){
     const action=value.actions[key];
-    if(!choices[key].includes(action)) throw new Error('Invalid action: '+key);
+    if(!choices[key].includes(action))throw new Error('Invalid action: '+key);
     result.actions[key]=action;
   }
   return result;
 }
-// Preserve the previous explicit review opt-in; obsolete actions never turn review on.
-function migrateSettings(value) {
-  if(!value || typeof value!=='object' || !value.actions || typeof value.actions!=='object')throw new Error('Invalid settings');
-  if(!Object.hasOwn(value,'maxNativeRetries'))return normalizeSettings(value);
-  const migrated=defaults();
-  for(const key of issueKeys){
+function migrateSettings(value){
+  if(!value||typeof value!=='object'||!value.actions||typeof value.actions!=='object')throw new Error('Invalid settings');
+  const oldKeys=issueKeys.filter(k=>!['context','tool','permission'].includes(k));
+  const legacy=oldKeys.every(k=>Object.hasOwn(value.actions,k))&&['context','tool','permission'].every(k=>!Object.hasOwn(value.actions,k));
+  if(!legacy)return normalizeSettings(value);
+  const result=defaults();
+  for(const key of oldKeys){
     const action=value.actions[key];
-    if(!['none','log','notify','stop','limit','review'].includes(action))throw new Error('Invalid legacy action: '+key);
-    if(action==='review')migrated.actions[key]='review';
+    if(!['none','review','log','notify','stop','limit'].includes(action))throw new Error('Invalid legacy action: '+key);
+    // Do not silently enable new generation or retry modes on upgrade.
+    if(action==='review'&&choices[key].includes('review'))result.actions[key]='review';
+    else if(action==='review')result.actions[key]='diagnose';
+    else if(action==='notify')result.actions[key]='notify';
   }
-  return migrated;
+  return result;
 }
-function settingsSchema(Rpc = {define: value => value}) {
+function settingsSchema(Rpc={define:value=>value}){
   const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
-  const config=object({actions:object(Object.fromEntries(issueKeys.map(key=>[key,{type:'string',enum:[...choices[key]]}])))});
+  const config=object({actions:object(Object.fromEntries(issueKeys.map(key=>[key,{type:'string',enum:[...choices[key]]}])) )});
   const error=object({method:{type:'string'}});
   const method=(input,output)=>({input,output,errors:{operation_failed:error}});
   return Rpc.define({id:ID,methods:{settings:method(object({}),config),save:method(config,config)},events:{}});
+}
+// Only modify a genuine provider retry that OpenCode itself approved. Never turn a refusal into a retry.
+function nativeRetryDecision(event,settings){
+  const original=event?.decision;
+  if(!original||original.retry!==true)return original;
+  const error=event.error;
+  if(!error||typeof error!=='object')return original;
+  const issue=issueOf(error);
+  if(!transientIssues.has(issue)||settings.actions[issue]!=='retry')return original;
+  const type=typeof error.type==='string'?error.type:'';
+  const status=error.status??error.statusCode;
+  const known=issue==='network'?['provider.transport','provider.timeout'].includes(type):
+    issue==='server'?type==='provider.internal'||(!type&&[500,502,503,504].includes(status)):
+    type==='provider.rate-limit'||(!type&&status===429);
+  if(!known)return original;
+  if(!Number.isSafeInteger(event.attempt)||event.attempt<2)return original;
+  if(event.attempt>4)return {retry:false};
+  if(!Number.isFinite(original.delay)||original.delay<0)return original;
+  const retryAfter=error.retryAfterMs;
+  if(retryAfter!==undefined&&(!Number.isFinite(retryAfter)||retryAfter<0))return original;
+  const delay=Math.max(original.delay,retryAfter??0,10000*2**(event.attempt-2));
+  return {...original,delay};
 }
 
 // Copyright (c) 2026 ItanBlackwell
@@ -115,7 +163,25 @@ const i18n = {
     "server": "Provider server unavailable",
     "rate": "Too many requests",
     "auth": "Sign-in or access problem",
-    "quota": "Usage limit reached"
+    "quota": "Usage limit reached",
+    "retry": "Retry with backoff",
+    "diagnose": "Diagnose",
+    "compact": "Compact context",
+    "context": "Context window full",
+    "tool": "Tool error",
+    "permission": "Permission denied",
+    "check_connection": "Check connection",
+    "check_provider": "Check provider status",
+    "respect_rate_limit": "Wait for rate limit",
+    "check_credentials": "Check credentials",
+    "check_usage": "Check usage limits",
+    "reduce_context": "Reduce context",
+    "inspect_tool_result": "Check tool result",
+    "respect_permission": "Review permissions",
+    "inspect_error": "Inspect error",
+    "review_scope": "Review allowed scope",
+    "retryHelp": "Native retries only; up to 3, respecting provider delay.",
+    "compactHelp": "One native compaction; no request replay."
   },
   "zh": {
     "title": "会话恢复",
@@ -144,7 +210,25 @@ const i18n = {
     "server": "服务提供商不可用",
     "rate": "请求过多",
     "auth": "登录或访问问题",
-    "quota": "使用额度已耗尽"
+    "quota": "使用额度已耗尽",
+    "retry": "延迟重试",
+    "diagnose": "诊断",
+    "compact": "压缩上下文",
+    "context": "上下文窗口已满",
+    "tool": "工具错误",
+    "permission": "权限被拒绝",
+    "check_connection": "检查连接",
+    "check_provider": "检查服务状态",
+    "respect_rate_limit": "等待速率限制恢复",
+    "check_credentials": "检查凭据",
+    "check_usage": "检查使用额度",
+    "reduce_context": "缩减上下文",
+    "inspect_tool_result": "检查工具结果",
+    "respect_permission": "检查权限",
+    "inspect_error": "检查错误",
+    "review_scope": "确认允许的范围",
+    "retryHelp": "仅内置重试，最多3次，遵守服务方延迟。",
+    "compactHelp": "仅压缩一次，不重发请求。"
   },
   "zht": {
     "title": "工作階段復原",
@@ -173,7 +257,25 @@ const i18n = {
     "server": "服務提供者無法使用",
     "rate": "請求過多",
     "auth": "登入或存取問題",
-    "quota": "使用額度已耗盡"
+    "quota": "使用額度已耗盡",
+    "retry": "延遲重試",
+    "diagnose": "診斷",
+    "compact": "壓縮上下文",
+    "context": "上下文視窗已滿",
+    "tool": "工具錯誤",
+    "permission": "權限遭拒",
+    "check_connection": "檢查連線",
+    "check_provider": "檢查服務狀態",
+    "respect_rate_limit": "等待速率限制恢復",
+    "check_credentials": "檢查憑證",
+    "check_usage": "檢查使用額度",
+    "reduce_context": "縮減上下文",
+    "inspect_tool_result": "檢查工具結果",
+    "respect_permission": "檢查權限",
+    "inspect_error": "檢查錯誤",
+    "review_scope": "確認允許的範圍",
+    "retryHelp": "僅內建重試，最多3次，遵守服務方延遲。",
+    "compactHelp": "僅壓縮一次，不重送請求。"
   },
   "ko": {
     "title": "세션 복구",
@@ -202,7 +304,25 @@ const i18n = {
     "server": "제공자 서버 사용 불가",
     "rate": "요청 과다",
     "auth": "로그인 또는 접근 문제",
-    "quota": "사용 한도 도달"
+    "quota": "사용 한도 도달",
+    "retry": "지연 후 재시도",
+    "diagnose": "진단",
+    "compact": "컨텍스트 압축",
+    "context": "컨텍스트 창이 가득 참",
+    "tool": "도구 오류",
+    "permission": "권한 거부",
+    "check_connection": "연결 확인",
+    "check_provider": "제공자 상태 확인",
+    "respect_rate_limit": "요청 제한 해제 대기",
+    "check_credentials": "인증 정보 확인",
+    "check_usage": "사용 한도 확인",
+    "reduce_context": "컨텍스트 줄이기",
+    "inspect_tool_result": "도구 결과 확인",
+    "respect_permission": "권한 확인",
+    "inspect_error": "오류 확인",
+    "review_scope": "허용 범위 확인",
+    "retryHelp": "기본 재시도만 최대 3회, 제공자 지연 준수.",
+    "compactHelp": "기본 압축 1회, 요청 재전송 없음."
   },
   "de": {
     "title": "Sitzungswiederherstellung",
@@ -231,7 +351,25 @@ const i18n = {
     "server": "Anbieterserver nicht verfügbar",
     "rate": "Zu viele Anfragen",
     "auth": "Anmelde- oder Zugriffsproblem",
-    "quota": "Nutzungslimit erreicht"
+    "quota": "Nutzungslimit erreicht",
+    "retry": "Mit Wartezeit wiederholen",
+    "diagnose": "Diagnose",
+    "compact": "Kontext komprimieren",
+    "context": "Kontextfenster voll",
+    "tool": "Werkzeugfehler",
+    "permission": "Berechtigung verweigert",
+    "check_connection": "Verbindung prüfen",
+    "check_provider": "Anbieterstatus prüfen",
+    "respect_rate_limit": "Ratenlimit abwarten",
+    "check_credentials": "Zugangsdaten prüfen",
+    "check_usage": "Nutzungslimits prüfen",
+    "reduce_context": "Kontext reduzieren",
+    "inspect_tool_result": "Werkzeugergebnis prüfen",
+    "respect_permission": "Berechtigungen prüfen",
+    "inspect_error": "Fehler prüfen",
+    "review_scope": "Erlaubten Umfang prüfen",
+    "retryHelp": "Nur native Wiederholungen, höchstens 3, Anbieterwartezeit beachten.",
+    "compactHelp": "Einmal native Komprimierung, keine erneute Anfrage."
   },
   "es": {
     "title": "Recuperación de sesiones",
@@ -260,7 +398,25 @@ const i18n = {
     "server": "Servidor del proveedor no disponible",
     "rate": "Demasiadas solicitudes",
     "auth": "Problema de inicio de sesión o acceso",
-    "quota": "Límite de uso alcanzado"
+    "quota": "Límite de uso alcanzado",
+    "retry": "Reintentar con espera",
+    "diagnose": "Diagnosticar",
+    "compact": "Compactar contexto",
+    "context": "Ventana de contexto llena",
+    "tool": "Error de herramienta",
+    "permission": "Permiso denegado",
+    "check_connection": "Comprobar conexión",
+    "check_provider": "Comprobar estado del proveedor",
+    "respect_rate_limit": "Esperar el límite de frecuencia",
+    "check_credentials": "Comprobar credenciales",
+    "check_usage": "Comprobar límites de uso",
+    "reduce_context": "Reducir contexto",
+    "inspect_tool_result": "Revisar resultado de herramienta",
+    "respect_permission": "Revisar permisos",
+    "inspect_error": "Revisar error",
+    "review_scope": "Revisar alcance permitido",
+    "retryHelp": "Solo reintentos nativos, hasta 3, respetando la espera del proveedor.",
+    "compactHelp": "Una compactación nativa, sin reenviar la solicitud."
   },
   "fr": {
     "title": "Récupération des sessions",
@@ -289,7 +445,25 @@ const i18n = {
     "server": "Serveur du fournisseur indisponible",
     "rate": "Trop de requêtes",
     "auth": "Problème de connexion au compte ou d’accès",
-    "quota": "Limite d’utilisation atteinte"
+    "quota": "Limite d’utilisation atteinte",
+    "retry": "Réessayer avec délai",
+    "diagnose": "Diagnostiquer",
+    "compact": "Compacter le contexte",
+    "context": "Fenêtre de contexte pleine",
+    "tool": "Erreur d’outil",
+    "permission": "Autorisation refusée",
+    "check_connection": "Vérifier la connexion",
+    "check_provider": "Vérifier l’état du fournisseur",
+    "respect_rate_limit": "Attendre la fin de la limite de débit",
+    "check_credentials": "Vérifier les identifiants",
+    "check_usage": "Vérifier les limites d’utilisation",
+    "reduce_context": "Réduire le contexte",
+    "inspect_tool_result": "Vérifier le résultat de l’outil",
+    "respect_permission": "Vérifier les autorisations",
+    "inspect_error": "Examiner l’erreur",
+    "review_scope": "Vérifier le périmètre autorisé",
+    "retryHelp": "Tentatives natives uniquement, au plus 3, délai du fournisseur respecté.",
+    "compactHelp": "Une compaction native, sans renvoi de requête."
   },
   "da": {
     "title": "Sessionsgendannelse",
@@ -318,7 +492,25 @@ const i18n = {
     "server": "Udbyderens server er utilgængelig",
     "rate": "For mange anmodninger",
     "auth": "Login- eller adgangsproblem",
-    "quota": "Brugsgrænse nået"
+    "quota": "Brugsgrænse nået",
+    "retry": "Prøv igen med ventetid",
+    "diagnose": "Diagnosticer",
+    "compact": "Komprimer kontekst",
+    "context": "Kontekstvindue fuldt",
+    "tool": "Værktøjsfejl",
+    "permission": "Tilladelse afvist",
+    "check_connection": "Kontrollér forbindelsen",
+    "check_provider": "Kontrollér udbyderstatus",
+    "respect_rate_limit": "Afvent hastighedsgrænsen",
+    "check_credentials": "Kontrollér legitimationsoplysninger",
+    "check_usage": "Kontrollér brugsgrænser",
+    "reduce_context": "Reducer kontekst",
+    "inspect_tool_result": "Kontrollér værktøjsresultatet",
+    "respect_permission": "Kontrollér tilladelser",
+    "inspect_error": "Undersøg fejlen",
+    "review_scope": "Kontrollér tilladt omfang",
+    "retryHelp": "Kun indbyggede genforsøg, højst 3, udbyderens ventetid respekteres.",
+    "compactHelp": "Én indbygget komprimering, ingen genafsendelse."
   },
   "ja": {
     "title": "セッション復旧",
@@ -347,7 +539,25 @@ const i18n = {
     "server": "プロバイダーのサーバーが利用不可",
     "rate": "リクエストが多すぎる",
     "auth": "ログインまたはアクセスの問題",
-    "quota": "利用上限に到達"
+    "quota": "利用上限に到達",
+    "retry": "待機して再試行",
+    "diagnose": "診断",
+    "compact": "コンテキストを圧縮",
+    "context": "コンテキストウィンドウが満杯",
+    "tool": "ツールエラー",
+    "permission": "権限が拒否された",
+    "check_connection": "接続を確認",
+    "check_provider": "プロバイダーの状態を確認",
+    "respect_rate_limit": "レート制限の解除を待つ",
+    "check_credentials": "認証情報を確認",
+    "check_usage": "利用上限を確認",
+    "reduce_context": "コンテキストを減らす",
+    "inspect_tool_result": "ツールの結果を確認",
+    "respect_permission": "権限を確認",
+    "inspect_error": "エラーを確認",
+    "review_scope": "許可された範囲を確認",
+    "retryHelp": "標準の再試行のみ最大3回、提供元の待機時間を遵守。",
+    "compactHelp": "標準の圧縮を1回、リクエストの再送なし。"
   },
   "pl": {
     "title": "Odzyskiwanie sesji",
@@ -376,7 +586,25 @@ const i18n = {
     "server": "Serwer dostawcy niedostępny",
     "rate": "Zbyt wiele żądań",
     "auth": "Problem z logowaniem lub dostępem",
-    "quota": "Osiągnięto limit użycia"
+    "quota": "Osiągnięto limit użycia",
+    "retry": "Ponów z opóźnieniem",
+    "diagnose": "Diagnozuj",
+    "compact": "Kompaktuj kontekst",
+    "context": "Pełne okno kontekstu",
+    "tool": "Błąd narzędzia",
+    "permission": "Odmowa uprawnień",
+    "check_connection": "Sprawdź połączenie",
+    "check_provider": "Sprawdź stan dostawcy",
+    "respect_rate_limit": "Poczekaj na odnowienie limitu",
+    "check_credentials": "Sprawdź dane logowania",
+    "check_usage": "Sprawdź limity użycia",
+    "reduce_context": "Zmniejsz kontekst",
+    "inspect_tool_result": "Sprawdź wynik narzędzia",
+    "respect_permission": "Sprawdź uprawnienia",
+    "inspect_error": "Sprawdź błąd",
+    "review_scope": "Sprawdź dozwolony zakres",
+    "retryHelp": "Tylko wbudowane ponowienia, do 3, z zachowaniem opóźnienia dostawcy.",
+    "compactHelp": "Jedna wbudowana kompakcja, bez ponowienia żądania."
   },
   "ru": {
     "title": "Восстановление сессий",
@@ -405,7 +633,25 @@ const i18n = {
     "server": "Сервер провайдера недоступен",
     "rate": "Слишком много запросов",
     "auth": "Ошибка авторизации или доступа",
-    "quota": "Исчерпан лимит использования"
+    "quota": "Исчерпан лимит использования",
+    "retry": "Повторить с задержкой",
+    "diagnose": "Диагностика",
+    "compact": "Сжать контекст",
+    "context": "Переполнен контекст",
+    "tool": "Ошибка инструмента",
+    "permission": "Отказ в разрешении",
+    "check_connection": "Проверьте подключение к сети",
+    "check_provider": "Проверьте состояние провайдера",
+    "respect_rate_limit": "Дождитесь снятия ограничения частоты",
+    "check_credentials": "Проверьте авторизацию",
+    "check_usage": "Проверьте квоту и лимиты",
+    "reduce_context": "Уменьшите контекст",
+    "inspect_tool_result": "Проверьте результат инструмента",
+    "respect_permission": "Проверьте разрешения",
+    "inspect_error": "Изучите ошибку",
+    "review_scope": "Уточните допустимую область задачи",
+    "retryHelp": "Только штатные повторы, до 3, с учётом задержки провайдера.",
+    "compactHelp": "Одно штатное сжатие, без повторной отправки запроса."
   },
   "uk": {
     "title": "Відновлення сеансів",
@@ -434,7 +680,25 @@ const i18n = {
     "server": "Сервер постачальника недоступний",
     "rate": "Забагато запитів",
     "auth": "Проблема входу або доступу",
-    "quota": "Вичерпано ліміт використання"
+    "quota": "Вичерпано ліміт використання",
+    "retry": "Повторити із затримкою",
+    "diagnose": "Діагностика",
+    "compact": "Стиснути контекст",
+    "context": "Переповнено контекст",
+    "tool": "Помилка інструмента",
+    "permission": "Відмовлено в дозволі",
+    "check_connection": "Перевірте з’єднання",
+    "check_provider": "Перевірте стан постачальника",
+    "respect_rate_limit": "Дочекайтеся зняття обмеження частоти",
+    "check_credentials": "Перевірте облікові дані",
+    "check_usage": "Перевірте ліміти використання",
+    "reduce_context": "Зменште контекст",
+    "inspect_tool_result": "Перевірте результат інструмента",
+    "respect_permission": "Перевірте дозволи",
+    "inspect_error": "Дослідіть помилку",
+    "review_scope": "Уточніть дозволену область",
+    "retryHelp": "Лише вбудовані повтори, до 3, із затримкою постачальника.",
+    "compactHelp": "Одне вбудоване стискання, без повторного надсилання."
   },
   "bs": {
     "title": "Oporavak sesije",
@@ -463,7 +727,25 @@ const i18n = {
     "server": "Server pružaoca nije dostupan",
     "rate": "Previše zahtjeva",
     "auth": "Problem s prijavom ili pristupom",
-    "quota": "Dostignuto ograničenje korištenja"
+    "quota": "Dostignuto ograničenje korištenja",
+    "retry": "Ponovi uz čekanje",
+    "diagnose": "Dijagnostika",
+    "compact": "Sažmi kontekst",
+    "context": "Kontekst je pun",
+    "tool": "Greška alata",
+    "permission": "Dozvola odbijena",
+    "check_connection": "Provjeri vezu",
+    "check_provider": "Provjeri stanje pružaoca",
+    "respect_rate_limit": "Sačekaj ograničenje učestalosti",
+    "check_credentials": "Provjeri pristupne podatke",
+    "check_usage": "Provjeri limite korištenja",
+    "reduce_context": "Smanji kontekst",
+    "inspect_tool_result": "Provjeri rezultat alata",
+    "respect_permission": "Provjeri dozvole",
+    "inspect_error": "Pregledaj grešku",
+    "review_scope": "Provjeri dozvoljeni opseg",
+    "retryHelp": "Samo ugrađeni ponovni pokušaji, do 3, uz čekanje pružaoca.",
+    "compactHelp": "Jedno ugrađeno sažimanje, bez ponovnog slanja."
   },
   "ar": {
     "title": "استعادة الجلسة",
@@ -492,7 +774,25 @@ const i18n = {
     "server": "خادم المزود غير متاح",
     "rate": "طلبات كثيرة جدًا",
     "auth": "مشكلة تسجيل الدخول أو الوصول",
-    "quota": "تم بلوغ حد الاستخدام"
+    "quota": "تم بلوغ حد الاستخدام",
+    "retry": "إعادة المحاولة مع تأخير",
+    "diagnose": "تشخيص",
+    "compact": "ضغط السياق",
+    "context": "نافذة السياق ممتلئة",
+    "tool": "خطأ في الأداة",
+    "permission": "تم رفض الإذن",
+    "check_connection": "تحقق من الاتصال",
+    "check_provider": "تحقق من حالة المزود",
+    "respect_rate_limit": "انتظر انتهاء حد المعدل",
+    "check_credentials": "تحقق من بيانات الاعتماد",
+    "check_usage": "تحقق من حدود الاستخدام",
+    "reduce_context": "قلل السياق",
+    "inspect_tool_result": "تحقق من نتيجة الأداة",
+    "respect_permission": "راجع الأذونات",
+    "inspect_error": "افحص الخطأ",
+    "review_scope": "راجع النطاق المسموح",
+    "retryHelp": "إعادة المحاولة المدمجة فقط حتى 3 مرات مع احترام تأخير المزود.",
+    "compactHelp": "ضغط مدمج واحد دون إعادة إرسال الطلب."
   },
   "he": {
     "title": "שחזור הפעלה",
@@ -521,7 +821,25 @@ const i18n = {
     "server": "שרת הספק אינו זמין",
     "rate": "יותר מדי בקשות",
     "auth": "בעיית כניסה או גישה",
-    "quota": "מגבלת השימוש נוצלה"
+    "quota": "מגבלת השימוש נוצלה",
+    "retry": "ניסיון חוזר בהשהיה",
+    "diagnose": "אבחון",
+    "compact": "דחיסת הקשר",
+    "context": "חלון ההקשר מלא",
+    "tool": "שגיאת כלי",
+    "permission": "ההרשאה נדחתה",
+    "check_connection": "בדיקת החיבור",
+    "check_provider": "בדיקת מצב הספק",
+    "respect_rate_limit": "המתנה למגבלת הקצב",
+    "check_credentials": "בדיקת פרטי גישה",
+    "check_usage": "בדיקת מגבלות שימוש",
+    "reduce_context": "צמצום ההקשר",
+    "inspect_tool_result": "בדיקת תוצאת הכלי",
+    "respect_permission": "בדיקת הרשאות",
+    "inspect_error": "בדיקת השגיאה",
+    "review_scope": "בדיקת התחום המותר",
+    "retryHelp": "רק ניסיונות מובנים, עד 3, תוך כיבוד השהיית הספק.",
+    "compactHelp": "דחיסה מובנית אחת, ללא שליחה מחדש."
   },
   "no": {
     "title": "Øktgjenoppretting",
@@ -550,7 +868,25 @@ const i18n = {
     "server": "Leverandørens server er utilgjengelig",
     "rate": "For mange forespørsler",
     "auth": "Påloggings- eller tilgangsproblem",
-    "quota": "Bruksgrensen er nådd"
+    "quota": "Bruksgrensen er nådd",
+    "retry": "Prøv igjen med ventetid",
+    "diagnose": "Diagnose",
+    "compact": "Komprimer kontekst",
+    "context": "Kontekstvindu fullt",
+    "tool": "Verktøyfeil",
+    "permission": "Tillatelse avslått",
+    "check_connection": "Sjekk tilkoblingen",
+    "check_provider": "Sjekk leverandørstatus",
+    "respect_rate_limit": "Vent på hastighetsgrensen",
+    "check_credentials": "Sjekk påloggingsopplysninger",
+    "check_usage": "Sjekk bruksgrenser",
+    "reduce_context": "Reduser kontekst",
+    "inspect_tool_result": "Sjekk verktøyresultat",
+    "respect_permission": "Sjekk tillatelser",
+    "inspect_error": "Undersøk feilen",
+    "review_scope": "Sjekk tillatt omfang",
+    "retryHelp": "Bare innebygde forsøk, opptil 3, med leverandørens ventetid.",
+    "compactHelp": "Én innebygd komprimering, ingen ny innsending."
   },
   "br": {
     "title": "Recuperação de sessões",
@@ -579,7 +915,25 @@ const i18n = {
     "server": "Servidor do provedor indisponível",
     "rate": "Solicitações demais",
     "auth": "Problema de login ou acesso",
-    "quota": "Limite de uso atingido"
+    "quota": "Limite de uso atingido",
+    "retry": "Tentar novamente com espera",
+    "diagnose": "Diagnosticar",
+    "compact": "Compactar contexto",
+    "context": "Janela de contexto cheia",
+    "tool": "Erro de ferramenta",
+    "permission": "Permissão negada",
+    "check_connection": "Verificar conexão",
+    "check_provider": "Verificar status do provedor",
+    "respect_rate_limit": "Aguardar limite de frequência",
+    "check_credentials": "Verificar credenciais",
+    "check_usage": "Verificar limites de uso",
+    "reduce_context": "Reduzir contexto",
+    "inspect_tool_result": "Verificar resultado da ferramenta",
+    "respect_permission": "Revisar permissões",
+    "inspect_error": "Inspecionar erro",
+    "review_scope": "Revisar escopo permitido",
+    "retryHelp": "Só tentativas nativas, até 3, respeitando a espera do provedor.",
+    "compactHelp": "Uma compactação nativa, sem reenviar a solicitação."
   },
   "th": {
     "title": "การกู้คืนเซสชัน",
@@ -608,7 +962,25 @@ const i18n = {
     "server": "เซิร์ฟเวอร์ผู้ให้บริการไม่พร้อมใช้งาน",
     "rate": "คำขอมากเกินไป",
     "auth": "ปัญหาการเข้าสู่ระบบหรือการเข้าถึง",
-    "quota": "ถึงขีดจำกัดการใช้งาน"
+    "quota": "ถึงขีดจำกัดการใช้งาน",
+    "retry": "ลองใหม่หลังรอ",
+    "diagnose": "วินิจฉัย",
+    "compact": "บีบอัดบริบท",
+    "context": "หน้าต่างบริบทเต็ม",
+    "tool": "ข้อผิดพลาดของเครื่องมือ",
+    "permission": "ปฏิเสธสิทธิ์",
+    "check_connection": "ตรวจสอบการเชื่อมต่อ",
+    "check_provider": "ตรวจสอบสถานะผู้ให้บริการ",
+    "respect_rate_limit": "รอให้พ้นขีดจำกัดอัตรา",
+    "check_credentials": "ตรวจสอบข้อมูลรับรอง",
+    "check_usage": "ตรวจสอบขีดจำกัดการใช้งาน",
+    "reduce_context": "ลดบริบท",
+    "inspect_tool_result": "ตรวจสอบผลลัพธ์เครื่องมือ",
+    "respect_permission": "ตรวจสอบสิทธิ์",
+    "inspect_error": "ตรวจสอบข้อผิดพลาด",
+    "review_scope": "ตรวจสอบขอบเขตที่อนุญาต",
+    "retryHelp": "ลองใหม่แบบในตัวสูงสุด 3 ครั้งตามเวลารอของผู้ให้บริการ",
+    "compactHelp": "บีบอัดแบบในตัวครั้งเดียว ไม่ส่งคำขอซ้ำ"
   },
   "tr": {
     "title": "Oturum kurtarma",
@@ -637,7 +1009,25 @@ const i18n = {
     "server": "Sağlayıcı sunucusu kullanılamıyor",
     "rate": "Çok fazla istek",
     "auth": "Oturum açma veya erişim sorunu",
-    "quota": "Kullanım sınırına ulaşıldı"
+    "quota": "Kullanım sınırına ulaşıldı",
+    "retry": "Gecikmeyle yeniden dene",
+    "diagnose": "Tanıla",
+    "compact": "Bağlamı sıkıştır",
+    "context": "Bağlam penceresi dolu",
+    "tool": "Araç hatası",
+    "permission": "İzin reddedildi",
+    "check_connection": "Bağlantıyı kontrol et",
+    "check_provider": "Sağlayıcı durumunu kontrol et",
+    "respect_rate_limit": "Hız sınırının kalkmasını bekle",
+    "check_credentials": "Kimlik bilgilerini kontrol et",
+    "check_usage": "Kullanım sınırlarını kontrol et",
+    "reduce_context": "Bağlamı azalt",
+    "inspect_tool_result": "Araç sonucunu kontrol et",
+    "respect_permission": "İzinleri incele",
+    "inspect_error": "Hatayı incele",
+    "review_scope": "İzin verilen kapsamı incele",
+    "retryHelp": "Yalnızca yerleşik denemeler, en fazla 3, sağlayıcı gecikmesine uyar.",
+    "compactHelp": "Tek yerleşik sıkıştırma, istek tekrar gönderilmez."
   },
   "hi": {
     "title": "सत्र पुनर्प्राप्ति",
@@ -666,7 +1056,25 @@ const i18n = {
     "server": "प्रदाता सर्वर उपलब्ध नहीं",
     "rate": "बहुत अधिक अनुरोध",
     "auth": "लॉगिन या पहुँच की समस्या",
-    "quota": "उपयोग सीमा समाप्त"
+    "quota": "उपयोग सीमा समाप्त",
+    "retry": "देरी के साथ पुनःप्रयास",
+    "diagnose": "निदान",
+    "compact": "संदर्भ संक्षिप्त करें",
+    "context": "संदर्भ विंडो भरी है",
+    "tool": "टूल त्रुटि",
+    "permission": "अनुमति अस्वीकृत",
+    "check_connection": "कनेक्शन जाँचें",
+    "check_provider": "प्रदाता की स्थिति जाँचें",
+    "respect_rate_limit": "दर सीमा हटने की प्रतीक्षा करें",
+    "check_credentials": "प्रमाण-पत्र जाँचें",
+    "check_usage": "उपयोग सीमा जाँचें",
+    "reduce_context": "संदर्भ घटाएँ",
+    "inspect_tool_result": "टूल परिणाम जाँचें",
+    "respect_permission": "अनुमतियाँ जाँचें",
+    "inspect_error": "त्रुटि देखें",
+    "review_scope": "अनुमत दायरा देखें",
+    "retryHelp": "केवल अंतर्निहित पुनःप्रयास, अधिकतम 3, प्रदाता की देरी के अनुसार।",
+    "compactHelp": "एक अंतर्निहित संक्षेपण, अनुरोध दोबारा नहीं भेजा जाता।"
   },
   "nl": {
     "title": "Sessieherstel",
@@ -695,7 +1103,25 @@ const i18n = {
     "server": "Server van aanbieder niet beschikbaar",
     "rate": "Te veel verzoeken",
     "auth": "Aanmeldings- of toegangsprobleem",
-    "quota": "Gebruikslimiet bereikt"
+    "quota": "Gebruikslimiet bereikt",
+    "retry": "Opnieuw proberen met wachttijd",
+    "diagnose": "Diagnose",
+    "compact": "Context comprimeren",
+    "context": "Contextvenster vol",
+    "tool": "Toolfout",
+    "permission": "Toestemming geweigerd",
+    "check_connection": "Controleer verbinding",
+    "check_provider": "Controleer aanbiederstatus",
+    "respect_rate_limit": "Wacht op opheffing snelheidslimiet",
+    "check_credentials": "Controleer inloggegevens",
+    "check_usage": "Controleer gebruikslimieten",
+    "reduce_context": "Verklein context",
+    "inspect_tool_result": "Controleer toolresultaat",
+    "respect_permission": "Controleer toestemmingen",
+    "inspect_error": "Bekijk fout",
+    "review_scope": "Controleer toegestane reikwijdte",
+    "retryHelp": "Alleen ingebouwde pogingen, maximaal 3, met wachttijd van de aanbieder.",
+    "compactHelp": "Eén ingebouwde compressie, geen herverzending."
   },
   "id": {
     "title": "Pemulihan sesi",
@@ -724,7 +1150,25 @@ const i18n = {
     "server": "Server penyedia tidak tersedia",
     "rate": "Terlalu banyak permintaan",
     "auth": "Masalah masuk atau akses",
-    "quota": "Batas penggunaan tercapai"
+    "quota": "Batas penggunaan tercapai",
+    "retry": "Coba lagi dengan jeda",
+    "diagnose": "Diagnosis",
+    "compact": "Padatkan konteks",
+    "context": "Jendela konteks penuh",
+    "tool": "Kesalahan alat",
+    "permission": "Izin ditolak",
+    "check_connection": "Periksa koneksi",
+    "check_provider": "Periksa status penyedia",
+    "respect_rate_limit": "Tunggu batas laju pulih",
+    "check_credentials": "Periksa kredensial",
+    "check_usage": "Periksa batas penggunaan",
+    "reduce_context": "Kurangi konteks",
+    "inspect_tool_result": "Periksa hasil alat",
+    "respect_permission": "Periksa izin",
+    "inspect_error": "Periksa kesalahan",
+    "review_scope": "Periksa lingkup yang diizinkan",
+    "retryHelp": "Hanya percobaan bawaan, maksimal 3, sesuai jeda penyedia.",
+    "compactHelp": "Satu pemadatan bawaan, tanpa mengirim ulang permintaan."
   },
   "vi": {
     "title": "Khôi phục phiên",
@@ -753,7 +1197,25 @@ const i18n = {
     "server": "Máy chủ nhà cung cấp không khả dụng",
     "rate": "Quá nhiều yêu cầu",
     "auth": "Sự cố đăng nhập hoặc truy cập",
-    "quota": "Đã đạt giới hạn sử dụng"
+    "quota": "Đã đạt giới hạn sử dụng",
+    "retry": "Thử lại sau khi chờ",
+    "diagnose": "Chẩn đoán",
+    "compact": "Nén ngữ cảnh",
+    "context": "Cửa sổ ngữ cảnh đã đầy",
+    "tool": "Lỗi công cụ",
+    "permission": "Quyền bị từ chối",
+    "check_connection": "Kiểm tra kết nối",
+    "check_provider": "Kiểm tra trạng thái nhà cung cấp",
+    "respect_rate_limit": "Chờ giới hạn tốc độ được gỡ",
+    "check_credentials": "Kiểm tra thông tin xác thực",
+    "check_usage": "Kiểm tra giới hạn sử dụng",
+    "reduce_context": "Giảm ngữ cảnh",
+    "inspect_tool_result": "Kiểm tra kết quả công cụ",
+    "respect_permission": "Kiểm tra quyền",
+    "inspect_error": "Xem lỗi",
+    "review_scope": "Xem phạm vi được phép",
+    "retryHelp": "Chỉ thử lại tích hợp, tối đa 3 lần, tuân thủ thời gian chờ của nhà cung cấp.",
+    "compactHelp": "Nén tích hợp một lần, không gửi lại yêu cầu."
   },
   "it": {
     "title": "Ripristino sessioni",
@@ -782,7 +1244,25 @@ const i18n = {
     "server": "Server del provider non disponibile",
     "rate": "Troppe richieste",
     "auth": "Problema di accesso o autenticazione",
-    "quota": "Limite di utilizzo raggiunto"
+    "quota": "Limite di utilizzo raggiunto",
+    "retry": "Riprova con attesa",
+    "diagnose": "Diagnostica",
+    "compact": "Compatta contesto",
+    "context": "Finestra di contesto piena",
+    "tool": "Errore dello strumento",
+    "permission": "Permesso negato",
+    "check_connection": "Verifica connessione",
+    "check_provider": "Verifica stato del provider",
+    "respect_rate_limit": "Attendi il ripristino del limite di frequenza",
+    "check_credentials": "Verifica credenziali",
+    "check_usage": "Verifica limiti di utilizzo",
+    "reduce_context": "Riduci contesto",
+    "inspect_tool_result": "Verifica risultato dello strumento",
+    "respect_permission": "Verifica permessi",
+    "inspect_error": "Esamina errore",
+    "review_scope": "Verifica ambito consentito",
+    "retryHelp": "Solo tentativi nativi, fino a 3, rispettando l’attesa del provider.",
+    "compactHelp": "Una compattazione nativa, senza reinviare la richiesta."
   },
   "ur": {
     "title": "سیشن کی بحالی",
@@ -811,7 +1291,25 @@ const i18n = {
     "server": "فراہم کنندہ کا سرور دستیاب نہیں",
     "rate": "بہت زیادہ درخواستیں",
     "auth": "لاگ ان یا رسائی کا مسئلہ",
-    "quota": "استعمال کی حد پوری ہو گئی"
+    "quota": "استعمال کی حد پوری ہو گئی",
+    "retry": "وقفے کے ساتھ دوبارہ کوشش",
+    "diagnose": "تشخیص",
+    "compact": "سیاق مختصر کریں",
+    "context": "سیاق کی گنجائش بھر گئی",
+    "tool": "ٹول کی خرابی",
+    "permission": "اجازت مسترد",
+    "check_connection": "کنکشن چیک کریں",
+    "check_provider": "فراہم کنندہ کی حالت چیک کریں",
+    "respect_rate_limit": "شرح کی حد ختم ہونے کا انتظار کریں",
+    "check_credentials": "اسناد چیک کریں",
+    "check_usage": "استعمال کی حدود چیک کریں",
+    "reduce_context": "سیاق کم کریں",
+    "inspect_tool_result": "ٹول کا نتیجہ چیک کریں",
+    "respect_permission": "اجازتیں دیکھیں",
+    "inspect_error": "خرابی دیکھیں",
+    "review_scope": "مجاز دائرہ دیکھیں",
+    "retryHelp": "صرف اندرونی کوششیں، زیادہ سے زیادہ 3، فراہم کنندہ کے وقفے کے مطابق۔",
+    "compactHelp": "ایک اندرونی اختصار، درخواست دوبارہ نہیں بھیجی جاتی۔"
   },
   "pa": {
     "title": "ਸੈਸ਼ਨ ਮੁੜ-ਬਹਾਲੀ",
@@ -840,7 +1338,25 @@ const i18n = {
     "server": "ਪ੍ਰਦਾਤਾ ਦਾ ਸਰਵਰ ਉਪਲਬਧ ਨਹੀਂ",
     "rate": "ਬਹੁਤ ਜ਼ਿਆਦਾ ਬੇਨਤੀਆਂ",
     "auth": "ਲੌਗਇਨ ਜਾਂ ਪਹੁੰਚ ਦੀ ਸਮੱਸਿਆ",
-    "quota": "ਵਰਤੋਂ ਦੀ ਹੱਦ ਪੂਰੀ ਹੋ ਗਈ"
+    "quota": "ਵਰਤੋਂ ਦੀ ਹੱਦ ਪੂਰੀ ਹੋ ਗਈ",
+    "retry": "ਉਡੀਕ ਨਾਲ ਮੁੜ ਕੋਸ਼ਿਸ਼",
+    "diagnose": "ਨਿਦਾਨ",
+    "compact": "ਸੰਦਰਭ ਸੰਕੁਚਿਤ ਕਰੋ",
+    "context": "ਸੰਦਰਭ ਵਿੰਡੋ ਭਰ ਗਈ",
+    "tool": "ਟੂਲ ਗਲਤੀ",
+    "permission": "ਇਜਾਜ਼ਤ ਰੱਦ",
+    "check_connection": "ਕਨੈਕਸ਼ਨ ਜਾਂਚੋ",
+    "check_provider": "ਪ੍ਰਦਾਤਾ ਦੀ ਸਥਿਤੀ ਜਾਂਚੋ",
+    "respect_rate_limit": "ਦਰ ਦੀ ਹੱਦ ਹਟਣ ਦੀ ਉਡੀਕ ਕਰੋ",
+    "check_credentials": "ਪ੍ਰਮਾਣ ਪੱਤਰ ਜਾਂਚੋ",
+    "check_usage": "ਵਰਤੋਂ ਦੀਆਂ ਹੱਦਾਂ ਜਾਂਚੋ",
+    "reduce_context": "ਸੰਦਰਭ ਘਟਾਓ",
+    "inspect_tool_result": "ਟੂਲ ਨਤੀਜਾ ਜਾਂਚੋ",
+    "respect_permission": "ਇਜਾਜ਼ਤਾਂ ਜਾਂਚੋ",
+    "inspect_error": "ਗਲਤੀ ਵੇਖੋ",
+    "review_scope": "ਮਨਜ਼ੂਰ ਦਾਇਰਾ ਵੇਖੋ",
+    "retryHelp": "ਸਿਰਫ਼ ਅੰਦਰੂਨੀ ਕੋਸ਼ਿਸ਼ਾਂ, ਵੱਧ ਤੋਂ ਵੱਧ 3, ਪ੍ਰਦਾਤਾ ਦੀ ਉਡੀਕ ਅਨੁਸਾਰ।",
+    "compactHelp": "ਇੱਕ ਅੰਦਰੂਨੀ ਸੰਕੁਚਨ, ਬੇਨਤੀ ਮੁੜ ਨਹੀਂ ਭੇਜੀ ਜਾਂਦੀ।"
   },
   "az": {
     "title": "Sessiyanın bərpası",
@@ -869,7 +1385,25 @@ const i18n = {
     "server": "Təchizatçının serveri əlçatan deyil",
     "rate": "Həddən artıq sorğu",
     "auth": "Giriş və ya icazə problemi",
-    "quota": "İstifadə limitinə çatılıb"
+    "quota": "İstifadə limitinə çatılıb",
+    "retry": "Gecikmə ilə yenidən cəhd et",
+    "diagnose": "Diaqnostika",
+    "compact": "Konteksti sıx",
+    "context": "Kontekst pəncərəsi doludur",
+    "tool": "Alət xətası",
+    "permission": "İcazə rədd edildi",
+    "check_connection": "Bağlantını yoxla",
+    "check_provider": "Təchizatçının vəziyyətini yoxla",
+    "respect_rate_limit": "Sorğu limitinin açılmasını gözlə",
+    "check_credentials": "Giriş məlumatlarını yoxla",
+    "check_usage": "İstifadə limitlərini yoxla",
+    "reduce_context": "Konteksti azalt",
+    "inspect_tool_result": "Alət nəticəsini yoxla",
+    "respect_permission": "İcazələri yoxla",
+    "inspect_error": "Xətanı yoxla",
+    "review_scope": "İcazəli əhatəni yoxla",
+    "retryHelp": "Yalnız daxili cəhdlər, 3 dəfəyədək, təchizatçının gecikməsinə uyğun.",
+    "compactHelp": "Bir daxili sıxma, sorğu yenidən göndərilmir."
   },
   "fi": {
     "title": "Istunnon palautus",
@@ -898,7 +1432,25 @@ const i18n = {
     "server": "Palveluntarjoajan palvelin ei ole käytettävissä",
     "rate": "Liikaa pyyntöjä",
     "auth": "Kirjautumis- tai käyttöoikeusongelma",
-    "quota": "Käyttöraja saavutettu"
+    "quota": "Käyttöraja saavutettu",
+    "retry": "Yritä uudelleen viiveellä",
+    "diagnose": "Diagnosoi",
+    "compact": "Tiivistä konteksti",
+    "context": "Konteksti-ikkuna täynnä",
+    "tool": "Työkaluvirhe",
+    "permission": "Lupa evätty",
+    "check_connection": "Tarkista yhteys",
+    "check_provider": "Tarkista palveluntarjoajan tila",
+    "respect_rate_limit": "Odota pyyntörajan vapautumista",
+    "check_credentials": "Tarkista tunnistetiedot",
+    "check_usage": "Tarkista käyttörajat",
+    "reduce_context": "Pienennä kontekstia",
+    "inspect_tool_result": "Tarkista työkalun tulos",
+    "respect_permission": "Tarkista käyttöoikeudet",
+    "inspect_error": "Tutki virhe",
+    "review_scope": "Tarkista sallittu laajuus",
+    "retryHelp": "Vain sisäisiä yrityksiä, enintään 3, tarjoajan viivettä noudattaen.",
+    "compactHelp": "Yksi sisäinen tiivistys, ei pyynnön uudelleenlähetystä."
   },
   "sv": {
     "title": "Sessionsåterställning",
@@ -927,7 +1479,25 @@ const i18n = {
     "server": "Leverantörens server är inte tillgänglig",
     "rate": "För många förfrågningar",
     "auth": "Inloggnings- eller åtkomstproblem",
-    "quota": "Användningsgränsen har nåtts"
+    "quota": "Användningsgränsen har nåtts",
+    "retry": "Försök igen med väntetid",
+    "diagnose": "Diagnostisera",
+    "compact": "Komprimera kontext",
+    "context": "Kontextfönstret är fullt",
+    "tool": "Verktygsfel",
+    "permission": "Behörighet nekad",
+    "check_connection": "Kontrollera anslutningen",
+    "check_provider": "Kontrollera leverantörens status",
+    "respect_rate_limit": "Vänta på hastighetsgränsen",
+    "check_credentials": "Kontrollera inloggningsuppgifter",
+    "check_usage": "Kontrollera användningsgränser",
+    "reduce_context": "Minska kontexten",
+    "inspect_tool_result": "Kontrollera verktygsresultatet",
+    "respect_permission": "Kontrollera behörigheter",
+    "inspect_error": "Granska felet",
+    "review_scope": "Kontrollera tillåtet omfång",
+    "retryHelp": "Bara inbyggda försök, högst 3, med leverantörens väntetid.",
+    "compactHelp": "En inbyggd komprimering, ingen omsändning."
   },
   "am": {
     "title": "ክፍለ ጊዜ መልሶ ማግኘት",
@@ -956,7 +1526,25 @@ const i18n = {
     "server": "የአቅራቢው አገልጋይ አይገኝም",
     "rate": "በጣም ብዙ ጥያቄዎች",
     "auth": "የመግቢያ ወይም መዳረሻ ችግር",
-    "quota": "የአጠቃቀም ገደብ ደርሷል"
+    "quota": "የአጠቃቀም ገደብ ደርሷል",
+    "retry": "ቆይቶ ደግሞ ሞክር",
+    "diagnose": "ምርመራ",
+    "compact": "አውዱን አሳጥር",
+    "context": "የአውድ መስኮት ሞልቷል",
+    "tool": "የመሣሪያ ስህተት",
+    "permission": "ፈቃድ ተከልክሏል",
+    "check_connection": "ግንኙነቱን ፈትሽ",
+    "check_provider": "የአቅራቢውን ሁኔታ ፈትሽ",
+    "respect_rate_limit": "የፍጥነት ገደብ እስኪያልፍ ጠብቅ",
+    "check_credentials": "የመግቢያ መረጃ ፈትሽ",
+    "check_usage": "የአጠቃቀም ገደብ ፈትሽ",
+    "reduce_context": "አውዱን ቀንስ",
+    "inspect_tool_result": "የመሣሪያ ውጤት ፈትሽ",
+    "respect_permission": "ፈቃዶችን ፈትሽ",
+    "inspect_error": "ስህተቱን ፈትሽ",
+    "review_scope": "የተፈቀደውን ወሰን ፈትሽ",
+    "retryHelp": "ውስጣዊ ሙከራዎች ብቻ፣ እስከ 3፣ የአቅራቢውን ቆይታ ያከብራል።",
+    "compactHelp": "አንድ ውስጣዊ ማጠር፣ ጥያቄውን አይደግምም።"
   },
   "bg": {
     "title": "Възстановяване на сесии",
@@ -985,7 +1573,25 @@ const i18n = {
     "server": "Сървърът на доставчика е недостъпен",
     "rate": "Твърде много заявки",
     "auth": "Проблем с входа или достъпа",
-    "quota": "Достигнат лимит за използване"
+    "quota": "Достигнат лимит за използване",
+    "retry": "Повтори със закъснение",
+    "diagnose": "Диагностика",
+    "compact": "Съкрати контекста",
+    "context": "Контекстът е запълнен",
+    "tool": "Грешка на инструмент",
+    "permission": "Отказано разрешение",
+    "check_connection": "Провери връзката",
+    "check_provider": "Провери състоянието на доставчика",
+    "respect_rate_limit": "Изчакай ограничението на честотата",
+    "check_credentials": "Провери данните за вход",
+    "check_usage": "Провери лимитите",
+    "reduce_context": "Намали контекста",
+    "inspect_tool_result": "Провери резултата на инструмента",
+    "respect_permission": "Провери разрешенията",
+    "inspect_error": "Прегледай грешката",
+    "review_scope": "Провери разрешения обхват",
+    "retryHelp": "Само вградени опити, до 3, със закъснението на доставчика.",
+    "compactHelp": "Едно вградено съкращаване, без повторно изпращане."
   },
   "bn": {
     "title": "সেশন পুনরুদ্ধার",
@@ -1014,7 +1620,25 @@ const i18n = {
     "server": "প্রদানকারীর সার্ভার অনুপলব্ধ",
     "rate": "অনেক বেশি অনুরোধ",
     "auth": "লগইন বা প্রবেশাধিকারের সমস্যা",
-    "quota": "ব্যবহারের সীমা পূর্ণ"
+    "quota": "ব্যবহারের সীমা পূর্ণ",
+    "retry": "বিরতি দিয়ে পুনরায় চেষ্টা",
+    "diagnose": "নির্ণয়",
+    "compact": "প্রসঙ্গ সংকুচিত করুন",
+    "context": "প্রসঙ্গ উইন্ডো পূর্ণ",
+    "tool": "টুলের ত্রুটি",
+    "permission": "অনুমতি প্রত্যাখ্যাত",
+    "check_connection": "সংযোগ পরীক্ষা করুন",
+    "check_provider": "প্রদানকারীর অবস্থা পরীক্ষা করুন",
+    "respect_rate_limit": "হারের সীমা শেষ হওয়ার অপেক্ষা করুন",
+    "check_credentials": "পরিচয়পত্র পরীক্ষা করুন",
+    "check_usage": "ব্যবহারের সীমা পরীক্ষা করুন",
+    "reduce_context": "প্রসঙ্গ কমান",
+    "inspect_tool_result": "টুলের ফল পরীক্ষা করুন",
+    "respect_permission": "অনুমতি পরীক্ষা করুন",
+    "inspect_error": "ত্রুটি পরীক্ষা করুন",
+    "review_scope": "অনুমোদিত পরিসর পরীক্ষা করুন",
+    "retryHelp": "শুধু অন্তর্নির্মিত পুনঃচেষ্টা, সর্বোচ্চ 3, প্রদানকারীর বিরতি মেনে।",
+    "compactHelp": "একবার অন্তর্নির্মিত সংকোচন, অনুরোধ পুনরায় পাঠানো হয় না।"
   },
   "ca": {
     "title": "Recuperació de sessions",
@@ -1043,7 +1667,25 @@ const i18n = {
     "server": "Servidor del proveïdor no disponible",
     "rate": "Massa sol·licituds",
     "auth": "Problema d'inici de sessió o accés",
-    "quota": "Límit d'ús assolit"
+    "quota": "Límit d'ús assolit",
+    "retry": "Reintenta amb espera",
+    "diagnose": "Diagnostica",
+    "compact": "Compacta el context",
+    "context": "Finestra de context plena",
+    "tool": "Error d'eina",
+    "permission": "Permís denegat",
+    "check_connection": "Comprova la connexió",
+    "check_provider": "Comprova l'estat del proveïdor",
+    "respect_rate_limit": "Espera que es restableixi el límit de freqüència",
+    "check_credentials": "Comprova les credencials",
+    "check_usage": "Comprova els límits d'ús",
+    "reduce_context": "Redueix el context",
+    "inspect_tool_result": "Comprova el resultat de l'eina",
+    "respect_permission": "Revisa els permisos",
+    "inspect_error": "Revisa l'error",
+    "review_scope": "Revisa l'àmbit permès",
+    "retryHelp": "Només reintents natius, fins a 3, respectant l'espera del proveïdor.",
+    "compactHelp": "Una compactació nativa, sense reenviar la sol·licitud."
   },
   "cs": {
     "title": "Obnovení relace",
@@ -1072,7 +1714,25 @@ const i18n = {
     "server": "Server poskytovatele je nedostupný",
     "rate": "Příliš mnoho požadavků",
     "auth": "Problém s přihlášením nebo přístupem",
-    "quota": "Dosažen limit využití"
+    "quota": "Dosažen limit využití",
+    "retry": "Opakovat s prodlevou",
+    "diagnose": "Diagnostika",
+    "compact": "Zkomprimovat kontext",
+    "context": "Okno kontextu je plné",
+    "tool": "Chyba nástroje",
+    "permission": "Oprávnění zamítnuto",
+    "check_connection": "Zkontrolujte připojení",
+    "check_provider": "Zkontrolujte stav poskytovatele",
+    "respect_rate_limit": "Počkejte na obnovení limitu četnosti",
+    "check_credentials": "Zkontrolujte přihlašovací údaje",
+    "check_usage": "Zkontrolujte limity využití",
+    "reduce_context": "Zmenšete kontext",
+    "inspect_tool_result": "Zkontrolujte výsledek nástroje",
+    "respect_permission": "Zkontrolujte oprávnění",
+    "inspect_error": "Prozkoumejte chybu",
+    "review_scope": "Ověřte povolený rozsah",
+    "retryHelp": "Pouze vestavěná opakování, nejvýše 3, s prodlevou poskytovatele.",
+    "compactHelp": "Jedna vestavěná komprese, bez opětovného odeslání."
   },
   "dv": {
     "title": "ސެޝަން އަލުން ލިބުން",
@@ -1101,7 +1761,25 @@ const i18n = {
     "server": "ސާވަރު ނުލިބޭ",
     "rate": "އެދުންތައް މާގިނަ",
     "auth": "ލޮގިން ނުވަތަ އެކްސެސް މައްސަލަ",
-    "quota": "ބޭނުންކުރުމުގެ ހައްދު ހަމަވެއްޖެ"
+    "quota": "ބޭނުންކުރުމުގެ ހައްދު ހަމަވެއްޖެ",
+    "retry": "މަޑުކޮށް އަލުން ކުރޭ",
+    "diagnose": "ޗެކް ކުރޭ",
+    "compact": "ކޮންޓެކްސްޓް ކުޑަ ކުރޭ",
+    "context": "ކޮންޓެކްސްޓް ފުރިއްޖެ",
+    "tool": "ޓޫލް މައްސަލަ",
+    "permission": "ހުއްދަ ނުދިން",
+    "check_connection": "ގުޅުން ޗެކް ކުރޭ",
+    "check_provider": "ސާވަރު ޗެކް ކުރޭ",
+    "respect_rate_limit": "ހައްދު ނިމެންދެން މަޑުކުރޭ",
+    "check_credentials": "ލޮގިން ޗެކް ކުރޭ",
+    "check_usage": "ހައްދު ޗެކް ކުރޭ",
+    "reduce_context": "ކޮންޓެކްސްޓް ކުޑަ ކުރޭ",
+    "inspect_tool_result": "ޓޫލް ނަތީޖާ ބަލާ",
+    "respect_permission": "ހުއްދަ ބަލާ",
+    "inspect_error": "މައްސަލަ ބަލާ",
+    "review_scope": "ހުއްދަ ލިބިފައިވާ ދާއިރާ ބަލާ",
+    "retryHelp": "އަލުން ކުރުން 3 ފަހަރު އެކަނި، ސާވަރުގެ މަޑުކުރުން ހިމާޔަތް ކުރޭ.",
+    "compactHelp": "އެއްފަހަރު ކުޑަ ކުރޭ، އަލުން އެދުން ނުފޮނުވާ."
   },
   "dz": {
     "title": "ལཱ་ཡུན་སླར་གསོ།",
@@ -1130,7 +1808,25 @@ const i18n = {
     "server": "སར་བར་མི་ཐོབ།",
     "rate": "ཞུ་བ་མང་དྲགས།",
     "auth": "ནང་འཛུལ་དཀའ་ངལ།",
-    "quota": "ལག་ལེན་ཚད་ལུ་ལྷོད་ཡོད།"
+    "quota": "ལག་ལེན་ཚད་ལུ་ལྷོད་ཡོད།",
+    "retry": "བསྒུག་སྟེ་སླར་རྩོལ།",
+    "diagnose": "བརྟག་དཔྱད།",
+    "compact": "སྐབས་དོན་བསྡུ།",
+    "context": "སྐབས་དོན་གང་ཡོད།",
+    "tool": "ལག་ཆའི་འཛོལ་བ།",
+    "permission": "གནང་བ་མ་ཐོབ།",
+    "check_connection": "སྦྲེལ་མཐུད་བརྟག།",
+    "check_provider": "སར་བར་གནས་སྟངས་བརྟག།",
+    "respect_rate_limit": "ཚད་ལས་ཐར་ཚུན་བསྒུག།",
+    "check_credentials": "ནང་འཛུལ་བརྟག།",
+    "check_usage": "ལག་ལེན་ཚད་བརྟག།",
+    "reduce_context": "སྐབས་དོན་ཉུང་སུ་བཟོ།",
+    "inspect_tool_result": "ལག་ཆའི་འབྲས་བུ་བརྟག།",
+    "respect_permission": "གནང་བ་བརྟག།",
+    "inspect_error": "འཛོལ་བ་བརྟག།",
+    "review_scope": "གནང་བའི་ཁྱབ་ཚད་བརྟག།",
+    "retryHelp": "རང་གི་སླར་རྩོལ་ 3 ཚུན། སར་བར་གྱི་བསྒུག་དུས་ལྟར།",
+    "compactHelp": "བསྡུ་བ་ཚར་གཅིག། ཞུ་བ་སླར་མི་གཏང་།"
   },
   "el": {
     "title": "Ανάκτηση συνεδρίας",
@@ -1159,7 +1855,25 @@ const i18n = {
     "server": "Ο διακομιστής του παρόχου δεν είναι διαθέσιμος",
     "rate": "Πάρα πολλά αιτήματα",
     "auth": "Πρόβλημα σύνδεσης λογαριασμού ή πρόσβασης",
-    "quota": "Εξαντλήθηκε το όριο χρήσης"
+    "quota": "Εξαντλήθηκε το όριο χρήσης",
+    "retry": "Επανάληψη με καθυστέρηση",
+    "diagnose": "Διάγνωση",
+    "compact": "Συμπίεση συμφραζομένων",
+    "context": "Γεμάτο παράθυρο συμφραζομένων",
+    "tool": "Σφάλμα εργαλείου",
+    "permission": "Άρνηση δικαιώματος",
+    "check_connection": "Ελέγξτε τη σύνδεση",
+    "check_provider": "Ελέγξτε την κατάσταση παρόχου",
+    "respect_rate_limit": "Περιμένετε την άρση του ορίου ρυθμού",
+    "check_credentials": "Ελέγξτε τα διαπιστευτήρια",
+    "check_usage": "Ελέγξτε τα όρια χρήσης",
+    "reduce_context": "Μειώστε τα συμφραζόμενα",
+    "inspect_tool_result": "Ελέγξτε το αποτέλεσμα εργαλείου",
+    "respect_permission": "Ελέγξτε τα δικαιώματα",
+    "inspect_error": "Εξετάστε το σφάλμα",
+    "review_scope": "Ελέγξτε το επιτρεπόμενο εύρος",
+    "retryHelp": "Μόνο ενσωματωμένες επαναλήψεις, έως 3, με την καθυστέρηση του παρόχου.",
+    "compactHelp": "Μία ενσωματωμένη συμπίεση, χωρίς επανάληψη αιτήματος."
   },
   "et": {
     "title": "Seansi taastamine",
@@ -1188,7 +1902,25 @@ const i18n = {
     "server": "Teenusepakkuja server pole saadaval",
     "rate": "Liiga palju päringuid",
     "auth": "Sisselogimis- või juurdepääsuprobleem",
-    "quota": "Kasutuspiir saavutatud"
+    "quota": "Kasutuspiir saavutatud",
+    "retry": "Korda viivitusega",
+    "diagnose": "Diagnoos",
+    "compact": "Tihenda konteksti",
+    "context": "Kontekstiaken on täis",
+    "tool": "Tööriista viga",
+    "permission": "Luba tagasi lükatud",
+    "check_connection": "Kontrolli ühendust",
+    "check_provider": "Kontrolli teenusepakkuja olekut",
+    "respect_rate_limit": "Oota kiiruspiirangu lõppu",
+    "check_credentials": "Kontrolli sisselogimisandmeid",
+    "check_usage": "Kontrolli kasutuspiire",
+    "reduce_context": "Vähenda konteksti",
+    "inspect_tool_result": "Kontrolli tööriista tulemust",
+    "respect_permission": "Kontrolli õigusi",
+    "inspect_error": "Uuri viga",
+    "review_scope": "Kontrolli lubatud ulatust",
+    "retryHelp": "Ainult sisseehitatud kordused, kuni 3, teenusepakkuja viivitusega.",
+    "compactHelp": "Üks sisseehitatud tihendus, päringut ei saadeta uuesti."
   },
   "fa": {
     "title": "بازیابی نشست",
@@ -1217,7 +1949,25 @@ const i18n = {
     "server": "سرور ارائه‌دهنده در دسترس نیست",
     "rate": "درخواست‌های بیش از حد",
     "auth": "مشکل ورود یا دسترسی",
-    "quota": "سقف استفاده پر شده است"
+    "quota": "سقف استفاده پر شده است",
+    "retry": "تلاش مجدد با تأخیر",
+    "diagnose": "عیب‌یابی",
+    "compact": "فشرده‌سازی زمینه",
+    "context": "پنجره زمینه پر است",
+    "tool": "خطای ابزار",
+    "permission": "مجوز رد شد",
+    "check_connection": "اتصال را بررسی کنید",
+    "check_provider": "وضعیت ارائه‌دهنده را بررسی کنید",
+    "respect_rate_limit": "منتظر رفع محدودیت نرخ بمانید",
+    "check_credentials": "اعتبارنامه را بررسی کنید",
+    "check_usage": "سقف استفاده را بررسی کنید",
+    "reduce_context": "زمینه را کاهش دهید",
+    "inspect_tool_result": "نتیجه ابزار را بررسی کنید",
+    "respect_permission": "مجوزها را بررسی کنید",
+    "inspect_error": "خطا را بررسی کنید",
+    "review_scope": "دامنه مجاز را بررسی کنید",
+    "retryHelp": "فقط تلاش‌های داخلی تا 3 بار با رعایت تأخیر ارائه‌دهنده.",
+    "compactHelp": "یک فشرده‌سازی داخلی، بدون ارسال دوباره درخواست."
   },
   "fo": {
     "title": "Endurheimtan av setu",
@@ -1246,7 +1996,25 @@ const i18n = {
     "server": "Ambætarin hjá veitaranum er óvirkin",
     "rate": "Ov nógvar umbønir",
     "auth": "Trupulleiki við innritan ella atgongd",
-    "quota": "Nýtslumark er rokkið"
+    "quota": "Nýtslumark er rokkið",
+    "retry": "Royn aftur við bíðitíð",
+    "diagnose": "Greina",
+    "compact": "Tjappa kontekst",
+    "context": "Konteksturin er fullur",
+    "tool": "Amboðsfeilur",
+    "permission": "Loyvi noktað",
+    "check_connection": "Kanna sambandið",
+    "check_provider": "Kanna støðuna hjá veitaranum",
+    "respect_rate_limit": "Bíða eftir ferðmarkinum",
+    "check_credentials": "Kanna innritanarupplýsingar",
+    "check_usage": "Kanna nýtslumørk",
+    "reduce_context": "Minka kontekstin",
+    "inspect_tool_result": "Kanna úrslitið hjá amboðnum",
+    "respect_permission": "Kanna loyvi",
+    "inspect_error": "Kanna villuna",
+    "review_scope": "Kanna loyvda økið",
+    "retryHelp": "Bara innbygdar royndir, í mesta lagi 3, við bíðitíð veitarans.",
+    "compactHelp": "Ein innbygd tjapping, eingin endursending."
   },
   "hr": {
     "title": "Oporavak sesije",
@@ -1275,7 +2043,25 @@ const i18n = {
     "server": "Poslužitelj pružatelja nedostupan",
     "rate": "Previše zahtjeva",
     "auth": "Problem s prijavom ili pristupom",
-    "quota": "Dosegnuto ograničenje korištenja"
+    "quota": "Dosegnuto ograničenje korištenja",
+    "retry": "Ponovi uz odgodu",
+    "diagnose": "Dijagnostika",
+    "compact": "Sažmi kontekst",
+    "context": "Prozor konteksta pun",
+    "tool": "Pogreška alata",
+    "permission": "Dozvola odbijena",
+    "check_connection": "Provjeri vezu",
+    "check_provider": "Provjeri stanje pružatelja",
+    "respect_rate_limit": "Pričekaj ukidanje ograničenja učestalosti",
+    "check_credentials": "Provjeri vjerodajnice",
+    "check_usage": "Provjeri ograničenja korištenja",
+    "reduce_context": "Smanji kontekst",
+    "inspect_tool_result": "Provjeri rezultat alata",
+    "respect_permission": "Provjeri dozvole",
+    "inspect_error": "Pregledaj pogrešku",
+    "review_scope": "Provjeri dopušteni opseg",
+    "retryHelp": "Samo ugrađeni pokušaji, do 3, uz odgodu pružatelja.",
+    "compactHelp": "Jedno ugrađeno sažimanje, bez ponovnog slanja."
   },
   "hu": {
     "title": "Munkamenet-helyreállítás",
@@ -1304,7 +2090,25 @@ const i18n = {
     "server": "A szolgáltató szervere nem érhető el",
     "rate": "Túl sok kérés",
     "auth": "Bejelentkezési vagy hozzáférési probléma",
-    "quota": "Használati korlát elérve"
+    "quota": "Használati korlát elérve",
+    "retry": "Újrapróbálás késleltetéssel",
+    "diagnose": "Diagnosztika",
+    "compact": "Kontextus tömörítése",
+    "context": "A kontextusablak megtelt",
+    "tool": "Eszközhiba",
+    "permission": "Engedély megtagadva",
+    "check_connection": "Ellenőrizze a kapcsolatot",
+    "check_provider": "Ellenőrizze a szolgáltató állapotát",
+    "respect_rate_limit": "Várja meg a sebességkorlát feloldását",
+    "check_credentials": "Ellenőrizze a hitelesítő adatokat",
+    "check_usage": "Ellenőrizze a használati korlátokat",
+    "reduce_context": "Csökkentse a kontextust",
+    "inspect_tool_result": "Ellenőrizze az eszköz eredményét",
+    "respect_permission": "Ellenőrizze az engedélyeket",
+    "inspect_error": "Vizsgálja meg a hibát",
+    "review_scope": "Ellenőrizze az engedélyezett hatókört",
+    "retryHelp": "Csak beépített próbálkozások, legfeljebb 3, a szolgáltató késleltetésével.",
+    "compactHelp": "Egy beépített tömörítés, nincs újraküldés."
   },
   "hy": {
     "title": "Աշխատաշրջանի վերականգնում",
@@ -1333,7 +2137,25 @@ const i18n = {
     "server": "Մատակարարի սերվերն անհասանելի է",
     "rate": "Չափազանց շատ հարցումներ",
     "auth": "Մուտքի կամ հասանելիության խնդիր",
-    "quota": "Օգտագործման սահմանաչափը լրացել է"
+    "quota": "Օգտագործման սահմանաչափը լրացել է",
+    "retry": "Կրկնել ուշացումով",
+    "diagnose": "Ախտորոշում",
+    "compact": "Սեղմել համատեքստը",
+    "context": "Համատեքստի պատուհանը լիքն է",
+    "tool": "Գործիքի սխալ",
+    "permission": "Թույլտվությունը մերժվել է",
+    "check_connection": "Ստուգեք կապը",
+    "check_provider": "Ստուգեք մատակարարի վիճակը",
+    "respect_rate_limit": "Սպասեք հաճախականության սահմանի վերականգնմանը",
+    "check_credentials": "Ստուգեք մուտքի տվյալները",
+    "check_usage": "Ստուգեք օգտագործման սահմանաչափերը",
+    "reduce_context": "Նվազեցրեք համատեքստը",
+    "inspect_tool_result": "Ստուգեք գործիքի արդյունքը",
+    "respect_permission": "Ստուգեք թույլտվությունները",
+    "inspect_error": "Ուսումնասիրեք սխալը",
+    "review_scope": "Ստուգեք թույլատրված շրջանակը",
+    "retryHelp": "Միայն ներկառուցված կրկնափորձեր՝ մինչև 3, մատակարարի ուշացմամբ։",
+    "compactHelp": "Մեկ ներկառուցված սեղմում՝ առանց հարցման կրկնման։"
   },
   "is": {
     "title": "Endurheimt lotu",
@@ -1362,7 +2184,25 @@ const i18n = {
     "server": "Netþjónn þjónustuveitanda ótiltækur",
     "rate": "Of margar beiðnir",
     "auth": "Innskráningar- eða aðgangsvandamál",
-    "quota": "Notkunarmarki náð"
+    "quota": "Notkunarmarki náð",
+    "retry": "Reyna aftur með bið",
+    "diagnose": "Greining",
+    "compact": "Þjappa samhengi",
+    "context": "Samhengisgluggi fullur",
+    "tool": "Verkfæravilla",
+    "permission": "Heimild hafnað",
+    "check_connection": "Athuga tengingu",
+    "check_provider": "Athuga stöðu þjónustuveitanda",
+    "respect_rate_limit": "Bíða eftir að hraðamörk losni",
+    "check_credentials": "Athuga innskráningarupplýsingar",
+    "check_usage": "Athuga notkunarmörk",
+    "reduce_context": "Minnka samhengi",
+    "inspect_tool_result": "Athuga niðurstöðu verkfæris",
+    "respect_permission": "Athuga heimildir",
+    "inspect_error": "Skoða villu",
+    "review_scope": "Athuga leyfilegt umfang",
+    "retryHelp": "Aðeins innbyggðar tilraunir, mest 3, með bið veitanda.",
+    "compactHelp": "Ein innbyggð þjöppun, engin endursending."
   },
   "ka": {
     "title": "სესიის აღდგენა",
@@ -1391,7 +2231,25 @@ const i18n = {
     "server": "პროვაიდერის სერვერი მიუწვდომელია",
     "rate": "ზედმეტად ბევრი მოთხოვნა",
     "auth": "შესვლის ან წვდომის პრობლემა",
-    "quota": "გამოყენების ლიმიტი ამოიწურა"
+    "quota": "გამოყენების ლიმიტი ამოიწურა",
+    "retry": "დაყოვნებით ხელახლა ცდა",
+    "diagnose": "დიაგნოსტიკა",
+    "compact": "კონტექსტის შეკუმშვა",
+    "context": "კონტექსტის ფანჯარა სავსეა",
+    "tool": "ხელსაწყოს შეცდომა",
+    "permission": "ნებართვა უარყოფილია",
+    "check_connection": "შეამოწმეთ კავშირი",
+    "check_provider": "შეამოწმეთ პროვაიდერის მდგომარეობა",
+    "respect_rate_limit": "დაელოდეთ სიხშირის ლიმიტის მოხსნას",
+    "check_credentials": "შეამოწმეთ შესვლის მონაცემები",
+    "check_usage": "შეამოწმეთ გამოყენების ლიმიტები",
+    "reduce_context": "შეამცირეთ კონტექსტი",
+    "inspect_tool_result": "შეამოწმეთ ხელსაწყოს შედეგი",
+    "respect_permission": "შეამოწმეთ ნებართვები",
+    "inspect_error": "შეისწავლეთ შეცდომა",
+    "review_scope": "შეამოწმეთ ნებადართული ფარგლები",
+    "retryHelp": "მხოლოდ ჩაშენებული ცდები, მაქსიმუმ 3, პროვაიდერის დაყოვნებით.",
+    "compactHelp": "ერთი ჩაშენებული შეკუმშვა, მოთხოვნის გამეორების გარეშე."
   },
   "km": {
     "title": "ស្ដារសម័យ",
@@ -1420,7 +2278,25 @@ const i18n = {
     "server": "ម៉ាស៊ីនមេអ្នកផ្តល់សេវាមិនអាចប្រើបាន",
     "rate": "សំណើច្រើនពេក",
     "auth": "បញ្ហាចូលប្រើ",
-    "quota": "ដល់កម្រិតប្រើប្រាស់"
+    "quota": "ដល់កម្រិតប្រើប្រាស់",
+    "retry": "ព្យាយាមម្ដងទៀតក្រោយពេលរង់ចាំ",
+    "diagnose": "វិនិច្ឆ័យ",
+    "compact": "បង្រួមបរិបទ",
+    "context": "បង្អួចបរិបទពេញ",
+    "tool": "កំហុសឧបករណ៍",
+    "permission": "ការអនុញ្ញាតត្រូវបានបដិសេធ",
+    "check_connection": "ពិនិត្យការតភ្ជាប់",
+    "check_provider": "ពិនិត្យស្ថានភាពអ្នកផ្តល់សេវា",
+    "respect_rate_limit": "រង់ចាំដែនកំណត់អត្រា",
+    "check_credentials": "ពិនិត្យព័ត៌មានសម្គាល់",
+    "check_usage": "ពិនិត្យកម្រិតប្រើប្រាស់",
+    "reduce_context": "កាត់បន្ថយបរិបទ",
+    "inspect_tool_result": "ពិនិត្យលទ្ធផលឧបករណ៍",
+    "respect_permission": "ពិនិត្យសិទ្ធិ",
+    "inspect_error": "ពិនិត្យកំហុស",
+    "review_scope": "ពិនិត្យវិសាលភាពដែលអនុញ្ញាត",
+    "retryHelp": "ព្យាយាមម្ដងទៀតដែលមានស្រាប់ត្រឹម 3 ដង តាមពេលរង់ចាំអ្នកផ្តល់សេវា។",
+    "compactHelp": "បង្រួមដែលមានស្រាប់ម្ដង មិនផ្ញើសំណើឡើងវិញ។"
   },
   "lo": {
     "title": "ການກູ້ຄືນເຊດຊັນ",
@@ -1449,7 +2325,25 @@ const i18n = {
     "server": "ເຊີບເວີຜູ້ໃຫ້ບໍລິການບໍ່ພ້ອມ",
     "rate": "ຄຳຂໍຫຼາຍເກີນໄປ",
     "auth": "ບັນຫາການເຂົ້າໃຊ້",
-    "quota": "ເຖິງຂີດຈຳກັດການໃຊ້"
+    "quota": "ເຖິງຂີດຈຳກັດການໃຊ້",
+    "retry": "ລອງໃໝ່ຫຼັງລໍຖ້າ",
+    "diagnose": "ວິນິດໄສ",
+    "compact": "ຫຍໍ້ບໍລິບົດ",
+    "context": "ບໍລິບົດເຕັມ",
+    "tool": "ຂໍ້ຜິດພາດເຄື່ອງມື",
+    "permission": "ປະຕິເສດສິດ",
+    "check_connection": "ກວດກາການເຊື່ອມຕໍ່",
+    "check_provider": "ກວດສະຖານະຜູ້ໃຫ້ບໍລິການ",
+    "respect_rate_limit": "ລໍຖ້າຂີດຈຳກັດອັດຕາ",
+    "check_credentials": "ກວດຂໍ້ມູນຢືນຢັນ",
+    "check_usage": "ກວດຂີດຈຳກັດການໃຊ້",
+    "reduce_context": "ຫຼຸດບໍລິບົດ",
+    "inspect_tool_result": "ກວດຜົນເຄື່ອງມື",
+    "respect_permission": "ກວດສິດ",
+    "inspect_error": "ກວດຂໍ້ຜິດພາດ",
+    "review_scope": "ກວດຂອບເຂດທີ່ອະນຸຍາດ",
+    "retryHelp": "ລອງໃໝ່ໃນຕົວສູງສຸດ 3 ຄັ້ງ ຕາມເວລາລໍຂອງຜູ້ໃຫ້ບໍລິການ.",
+    "compactHelp": "ຫຍໍ້ໃນຕົວໜຶ່ງຄັ້ງ ບໍ່ສົ່ງຄຳຂໍຄືນ."
   },
   "lt": {
     "title": "Seanso atkūrimas",
@@ -1478,7 +2372,25 @@ const i18n = {
     "server": "Teikėjo serveris nepasiekiamas",
     "rate": "Per daug užklausų",
     "auth": "Prisijungimo arba prieigos problema",
-    "quota": "Pasiektas naudojimo limitas"
+    "quota": "Pasiektas naudojimo limitas",
+    "retry": "Kartoti su delsa",
+    "diagnose": "Diagnostika",
+    "compact": "Glaudinti kontekstą",
+    "context": "Konteksto langas pilnas",
+    "tool": "Įrankio klaida",
+    "permission": "Leidimas atmestas",
+    "check_connection": "Patikrinkite ryšį",
+    "check_provider": "Patikrinkite teikėjo būseną",
+    "respect_rate_limit": "Palaukite, kol atsinaujins dažnio riba",
+    "check_credentials": "Patikrinkite prisijungimo duomenis",
+    "check_usage": "Patikrinkite naudojimo ribas",
+    "reduce_context": "Sumažinkite kontekstą",
+    "inspect_tool_result": "Patikrinkite įrankio rezultatą",
+    "respect_permission": "Patikrinkite leidimus",
+    "inspect_error": "Išnagrinėkite klaidą",
+    "review_scope": "Patikrinkite leistiną apimtį",
+    "retryHelp": "Tik įtaisytieji bandymai, iki 3, laikantis teikėjo delsos.",
+    "compactHelp": "Vienas įtaisytasis glaudinimas, užklausa nekartojama."
   },
   "lv": {
     "title": "Sesijas atkopšana",
@@ -1507,7 +2419,25 @@ const i18n = {
     "server": "Pakalpojuma sniedzēja serveris nav pieejams",
     "rate": "Pārāk daudz pieprasījumu",
     "auth": "Pieteikšanās vai piekļuves problēma",
-    "quota": "Sasniegts lietošanas limits"
+    "quota": "Sasniegts lietošanas limits",
+    "retry": "Mēģināt vēlreiz ar aizkavi",
+    "diagnose": "Diagnostika",
+    "compact": "Saspiest kontekstu",
+    "context": "Konteksta logs pilns",
+    "tool": "Rīka kļūda",
+    "permission": "Atļauja noraidīta",
+    "check_connection": "Pārbaudiet savienojumu",
+    "check_provider": "Pārbaudiet sniedzēja statusu",
+    "respect_rate_limit": "Sagaidiet biežuma limita atjaunošanu",
+    "check_credentials": "Pārbaudiet piekļuves datus",
+    "check_usage": "Pārbaudiet lietošanas limitus",
+    "reduce_context": "Samaziniet kontekstu",
+    "inspect_tool_result": "Pārbaudiet rīka rezultātu",
+    "respect_permission": "Pārbaudiet atļaujas",
+    "inspect_error": "Izpētiet kļūdu",
+    "review_scope": "Pārbaudiet atļauto apjomu",
+    "retryHelp": "Tikai iebūvētie mēģinājumi, līdz 3, ievērojot sniedzēja aizkavi.",
+    "compactHelp": "Viena iebūvēta saspiešana bez atkārtotas pieprasījuma nosūtīšanas."
   },
   "mk": {
     "title": "Обнова на сесијата",
@@ -1536,7 +2466,25 @@ const i18n = {
     "server": "Серверот на давателот е недостапен",
     "rate": "Премногу барања",
     "auth": "Проблем со најава или пристап",
-    "quota": "Достигнат лимит за користење"
+    "quota": "Достигнат лимит за користење",
+    "retry": "Повтори со одложување",
+    "diagnose": "Дијагностика",
+    "compact": "Скрати го контекстот",
+    "context": "Контекстот е полн",
+    "tool": "Грешка на алатка",
+    "permission": "Дозволата е одбиена",
+    "check_connection": "Провери ја врската",
+    "check_provider": "Провери го статусот на давателот",
+    "respect_rate_limit": "Почекај да се обнови ограничувањето",
+    "check_credentials": "Провери ги податоците за најава",
+    "check_usage": "Провери ги лимитите",
+    "reduce_context": "Намали го контекстот",
+    "inspect_tool_result": "Провери го резултатот од алатката",
+    "respect_permission": "Провери ги дозволите",
+    "inspect_error": "Прегледај ја грешката",
+    "review_scope": "Провери го дозволениот опсег",
+    "retryHelp": "Само вградени обиди, до 3, со одложување од давателот.",
+    "compactHelp": "Едно вградено скратување, без повторно праќање."
   },
   "mn": {
     "title": "Сесс сэргээх",
@@ -1565,7 +2513,25 @@ const i18n = {
     "server": "Үйлчилгээ үзүүлэгчийн сервер ажиллахгүй байна",
     "rate": "Хэт олон хүсэлт",
     "auth": "Нэвтрэх эсвэл хандах асуудал",
-    "quota": "Ашиглалтын хязгаарт хүрсэн"
+    "quota": "Ашиглалтын хязгаарт хүрсэн",
+    "retry": "Хүлээгээд дахин оролдох",
+    "diagnose": "Оношлох",
+    "compact": "Контекстийг шахах",
+    "context": "Контекстийн цонх дүүрсэн",
+    "tool": "Хэрэгслийн алдаа",
+    "permission": "Зөвшөөрөл татгалзсан",
+    "check_connection": "Холболтыг шалгах",
+    "check_provider": "Үйлчилгээ үзүүлэгчийн төлөвийг шалгах",
+    "respect_rate_limit": "Хүсэлтийн давтамжийн хязгаар арилахыг хүлээх",
+    "check_credentials": "Нэвтрэх мэдээллийг шалгах",
+    "check_usage": "Хэрэглээний хязгаарыг шалгах",
+    "reduce_context": "Контекстийг багасгах",
+    "inspect_tool_result": "Хэрэгслийн үр дүнг шалгах",
+    "respect_permission": "Зөвшөөрлийг шалгах",
+    "inspect_error": "Алдааг шалгах",
+    "review_scope": "Зөвшөөрөгдсөн хүрээг шалгах",
+    "retryHelp": "Зөвхөн суурилагдсан оролдлого, 3 хүртэл, үйлчилгээ үзүүлэгчийн хүлээлтээр.",
+    "compactHelp": "Нэг суурилагдсан шахалт, хүсэлтийг дахин илгээхгүй."
   },
   "ms": {
     "title": "Pemulihan sesi",
@@ -1594,7 +2560,25 @@ const i18n = {
     "server": "Pelayan penyedia tidak tersedia",
     "rate": "Terlalu banyak permintaan",
     "auth": "Masalah log masuk atau akses",
-    "quota": "Had penggunaan dicapai"
+    "quota": "Had penggunaan dicapai",
+    "retry": "Cuba semula selepas menunggu",
+    "diagnose": "Diagnosis",
+    "compact": "Padatkan konteks",
+    "context": "Tetingkap konteks penuh",
+    "tool": "Ralat alat",
+    "permission": "Kebenaran ditolak",
+    "check_connection": "Semak sambungan",
+    "check_provider": "Semak status penyedia",
+    "respect_rate_limit": "Tunggu had kadar dipulihkan",
+    "check_credentials": "Semak kelayakan",
+    "check_usage": "Semak had penggunaan",
+    "reduce_context": "Kurangkan konteks",
+    "inspect_tool_result": "Semak hasil alat",
+    "respect_permission": "Semak kebenaran",
+    "inspect_error": "Periksa ralat",
+    "review_scope": "Semak skop dibenarkan",
+    "retryHelp": "Percubaan terbina dalam sahaja, hingga 3, mengikut kelewatan penyedia.",
+    "compactHelp": "Satu pemadatan terbina dalam, tanpa menghantar semula permintaan."
   },
   "my": {
     "title": "ဆက်ရှင် ပြန်လည်ရယူခြင်း",
@@ -1623,7 +2607,25 @@ const i18n = {
     "server": "ဝန်ဆောင်မှုပေးသူ၏ ဆာဗာ မရရှိနိုင်",
     "rate": "တောင်းဆိုမှု များလွန်းသည်",
     "auth": "အကောင့်ဝင်ခြင်း သို့မဟုတ် ဝင်ရောက်ခွင့် ပြဿနာ",
-    "quota": "အသုံးပြုမှု ကန့်သတ်ချက် ပြည့်သွားသည်"
+    "quota": "အသုံးပြုမှု ကန့်သတ်ချက် ပြည့်သွားသည်",
+    "retry": "စောင့်ဆိုင်းပြီး ပြန်ကြိုးစားပါ",
+    "diagnose": "စစ်ဆေးခြင်း",
+    "compact": "အကြောင်းအရာ ချုံ့ပါ",
+    "context": "အကြောင်းအရာ ဝင်းဒိုး ပြည့်နေသည်",
+    "tool": "ကိရိယာ အမှား",
+    "permission": "ခွင့်ပြုချက် ငြင်းပယ်သည်",
+    "check_connection": "ချိတ်ဆက်မှု စစ်ဆေးပါ",
+    "check_provider": "ဝန်ဆောင်မှုပေးသူ အခြေအနေ စစ်ဆေးပါ",
+    "respect_rate_limit": "နှုန်းထား ကန့်သတ်ချက် ပြေလည်ရန် စောင့်ပါ",
+    "check_credentials": "အထောက်အထား စစ်ဆေးပါ",
+    "check_usage": "အသုံးပြုမှု ကန့်သတ်ချက် စစ်ဆေးပါ",
+    "reduce_context": "အကြောင်းအရာ လျှော့ပါ",
+    "inspect_tool_result": "ကိရိယာ ရလဒ် စစ်ဆေးပါ",
+    "respect_permission": "ခွင့်ပြုချက်များ စစ်ဆေးပါ",
+    "inspect_error": "အမှား စစ်ဆေးပါ",
+    "review_scope": "ခွင့်ပြုထားသော အတိုင်းအတာ စစ်ဆေးပါ",
+    "retryHelp": "မူလပြန်ကြိုးစားမှု 3 ကြိမ်အထိသာ၊ ပေးသူ၏ စောင့်ဆိုင်းချိန်အတိုင်း။",
+    "compactHelp": "မူလချုံ့မှု တစ်ကြိမ်၊ တောင်းဆိုမှု ထပ်မပို့ပါ။"
   },
   "ne": {
     "title": "सत्र पुनर्प्राप्ति",
@@ -1652,7 +2654,25 @@ const i18n = {
     "server": "प्रदायकको सर्भर उपलब्ध छैन",
     "rate": "धेरै अनुरोधहरू",
     "auth": "लगइन वा पहुँच समस्या",
-    "quota": "प्रयोग सीमा पूरा भयो"
+    "quota": "प्रयोग सीमा पूरा भयो",
+    "retry": "ढिलाइपछि पुनःप्रयास",
+    "diagnose": "निदान",
+    "compact": "सन्दर्भ सङ्कुचित गर्नुहोस्",
+    "context": "सन्दर्भ विन्डो भरिएको छ",
+    "tool": "उपकरण त्रुटि",
+    "permission": "अनुमति अस्वीकृत",
+    "check_connection": "जडान जाँच्नुहोस्",
+    "check_provider": "प्रदायकको स्थिति जाँच्नुहोस्",
+    "respect_rate_limit": "दर सीमा हट्ने प्रतीक्षा गर्नुहोस्",
+    "check_credentials": "प्रमाणपत्र जाँच्नुहोस्",
+    "check_usage": "प्रयोग सीमा जाँच्नुहोस्",
+    "reduce_context": "सन्दर्भ घटाउनुहोस्",
+    "inspect_tool_result": "उपकरणको नतिजा जाँच्नुहोस्",
+    "respect_permission": "अनुमतिहरू जाँच्नुहोस्",
+    "inspect_error": "त्रुटि हेर्नुहोस्",
+    "review_scope": "अनुमत दायरा जाँच्नुहोस्",
+    "retryHelp": "अन्तर्निर्मित प्रयास मात्र, बढीमा 3, प्रदायकको ढिलाइअनुसार।",
+    "compactHelp": "एक अन्तर्निर्मित सङ्कुचन, अनुरोध पुनः पठाइँदैन।"
   },
   "ro": {
     "title": "Recuperarea sesiunii",
@@ -1681,7 +2701,25 @@ const i18n = {
     "server": "Serverul furnizorului este indisponibil",
     "rate": "Prea multe solicitări",
     "auth": "Problemă de autentificare sau acces",
-    "quota": "Limită de utilizare atinsă"
+    "quota": "Limită de utilizare atinsă",
+    "retry": "Reîncearcă cu întârziere",
+    "diagnose": "Diagnosticare",
+    "compact": "Comprimă contextul",
+    "context": "Fereastra de context este plină",
+    "tool": "Eroare de instrument",
+    "permission": "Permisiune refuzată",
+    "check_connection": "Verifică conexiunea",
+    "check_provider": "Verifică starea furnizorului",
+    "respect_rate_limit": "Așteaptă resetarea limitei de frecvență",
+    "check_credentials": "Verifică datele de autentificare",
+    "check_usage": "Verifică limitele de utilizare",
+    "reduce_context": "Redu contextul",
+    "inspect_tool_result": "Verifică rezultatul instrumentului",
+    "respect_permission": "Verifică permisiunile",
+    "inspect_error": "Examinează eroarea",
+    "review_scope": "Verifică domeniul permis",
+    "retryHelp": "Doar încercări native, până la 3, respectând întârzierea furnizorului.",
+    "compactHelp": "O comprimare nativă, fără retrimiterea cererii."
   },
   "si": {
     "title": "සැසි ප්‍රතිසාධනය",
@@ -1710,7 +2748,25 @@ const i18n = {
     "server": "සපයන්නාගේ සේවාදායකය නොමැත",
     "rate": "ඉල්ලීම් වැඩියි",
     "auth": "පිවිසුම් හෝ ප්‍රවේශ ගැටලුව",
-    "quota": "භාවිත සීමාවට ළඟා වී ඇත"
+    "quota": "භාවිත සීමාවට ළඟා වී ඇත",
+    "retry": "ප්‍රමාදයකින් නැවත උත්සාහ කරන්න",
+    "diagnose": "දෝෂ විනිශ්චය",
+    "compact": "සන්දර්භය සංකෝචනය කරන්න",
+    "context": "සන්දර්භ කවුළුව පිරී ඇත",
+    "tool": "මෙවලම් දෝෂය",
+    "permission": "අවසරය ප්‍රතික්ෂේප විය",
+    "check_connection": "සම්බන්ධතාවය පරීක්ෂා කරන්න",
+    "check_provider": "සපයන්නාගේ තත්ත්වය පරීක්ෂා කරන්න",
+    "respect_rate_limit": "අනුපාත සීමාව ඉවත් වන තුරු රැඳී සිටින්න",
+    "check_credentials": "පිවිසුම් තොරතුරු පරීක්ෂා කරන්න",
+    "check_usage": "භාවිත සීමා පරීක්ෂා කරන්න",
+    "reduce_context": "සන්දර්භය අඩු කරන්න",
+    "inspect_tool_result": "මෙවලම් ප්‍රතිඵලය පරීක්ෂා කරන්න",
+    "respect_permission": "අවසර පරීක්ෂා කරන්න",
+    "inspect_error": "දෝෂය පරීක්ෂා කරන්න",
+    "review_scope": "අවසරලත් විෂය පථය පරීක්ෂා කරන්න",
+    "retryHelp": "අභ්‍යන්තර උත්සාහ 3 දක්වා පමණි, සපයන්නාගේ ප්‍රමාදයට අනුව.",
+    "compactHelp": "එක් අභ්‍යන්තර සංකෝචනයක්, ඉල්ලීම නැවත නොයවයි."
   },
   "sk": {
     "title": "Obnovenie relácie",
@@ -1739,7 +2795,25 @@ const i18n = {
     "server": "Server poskytovateľa je nedostupný",
     "rate": "Príliš veľa požiadaviek",
     "auth": "Problém s prihlásením alebo prístupom",
-    "quota": "Dosiahnutý limit využitia"
+    "quota": "Dosiahnutý limit využitia",
+    "retry": "Opakovať s oneskorením",
+    "diagnose": "Diagnostika",
+    "compact": "Komprimovať kontext",
+    "context": "Okno kontextu je plné",
+    "tool": "Chyba nástroja",
+    "permission": "Oprávnenie zamietnuté",
+    "check_connection": "Skontrolujte pripojenie",
+    "check_provider": "Skontrolujte stav poskytovateľa",
+    "respect_rate_limit": "Počkajte na obnovenie limitu frekvencie",
+    "check_credentials": "Skontrolujte prihlasovacie údaje",
+    "check_usage": "Skontrolujte limity využitia",
+    "reduce_context": "Zmenšite kontext",
+    "inspect_tool_result": "Skontrolujte výsledok nástroja",
+    "respect_permission": "Skontrolujte oprávnenia",
+    "inspect_error": "Preskúmajte chybu",
+    "review_scope": "Overte povolený rozsah",
+    "retryHelp": "Len vstavané pokusy, najviac 3, s oneskorením poskytovateľa.",
+    "compactHelp": "Jedna vstavaná kompresia, bez opätovného odoslania."
   },
   "sl": {
     "title": "Obnovitev seje",
@@ -1768,7 +2842,25 @@ const i18n = {
     "server": "Strežnik ponudnika ni na voljo",
     "rate": "Preveč zahtev",
     "auth": "Težava s prijavo ali dostopom",
-    "quota": "Dosežena meja uporabe"
+    "quota": "Dosežena meja uporabe",
+    "retry": "Ponovi z zamikom",
+    "diagnose": "Diagnostika",
+    "compact": "Stisni kontekst",
+    "context": "Kontekstno okno je polno",
+    "tool": "Napaka orodja",
+    "permission": "Dovoljenje zavrnjeno",
+    "check_connection": "Preveri povezavo",
+    "check_provider": "Preveri stanje ponudnika",
+    "respect_rate_limit": "Počakaj na odpravo omejitve hitrosti",
+    "check_credentials": "Preveri prijavne podatke",
+    "check_usage": "Preveri omejitve uporabe",
+    "reduce_context": "Zmanjšaj kontekst",
+    "inspect_tool_result": "Preveri rezultat orodja",
+    "respect_permission": "Preveri dovoljenja",
+    "inspect_error": "Preglej napako",
+    "review_scope": "Preveri dovoljeni obseg",
+    "retryHelp": "Samo vgrajeni poskusi, do 3, z zamikom ponudnika.",
+    "compactHelp": "Eno vgrajeno stiskanje, brez ponovnega pošiljanja."
   },
   "sq": {
     "title": "Rikuperimi i sesionit",
@@ -1797,7 +2889,25 @@ const i18n = {
     "server": "Serveri i ofruesit nuk është i disponueshëm",
     "rate": "Shumë kërkesa",
     "auth": "Problem me hyrjen ose qasjen",
-    "quota": "Është arritur kufiri i përdorimit"
+    "quota": "Është arritur kufiri i përdorimit",
+    "retry": "Riprovo me vonesë",
+    "diagnose": "Diagnostikim",
+    "compact": "Kompakto kontekstin",
+    "context": "Dritarja e kontekstit është plot",
+    "tool": "Gabim i mjetit",
+    "permission": "Leja u refuzua",
+    "check_connection": "Kontrollo lidhjen",
+    "check_provider": "Kontrollo statusin e ofruesit",
+    "respect_rate_limit": "Prit heqjen e kufirit të shpeshtësisë",
+    "check_credentials": "Kontrollo kredencialet",
+    "check_usage": "Kontrollo kufijtë e përdorimit",
+    "reduce_context": "Zvogëlo kontekstin",
+    "inspect_tool_result": "Kontrollo rezultatin e mjetit",
+    "respect_permission": "Kontrollo lejet",
+    "inspect_error": "Shqyrto gabimin",
+    "review_scope": "Kontrollo fushën e lejuar",
+    "retryHelp": "Vetëm riprovime të integruara, deri në 3, me vonesën e ofruesit.",
+    "compactHelp": "Një kompaktim i integruar, pa ridërgim kërkese."
   },
   "sr": {
     "title": "Опоравак сесије",
@@ -1826,7 +2936,25 @@ const i18n = {
     "server": "Сервер добављача је недоступан",
     "rate": "Превише захтева",
     "auth": "Проблем са пријавом или приступом",
-    "quota": "Достигнут лимит коришћења"
+    "quota": "Достигнут лимит коришћења",
+    "retry": "Понови са одлагањем",
+    "diagnose": "Дијагностика",
+    "compact": "Сажми контекст",
+    "context": "Прозор контекста је пун",
+    "tool": "Грешка алата",
+    "permission": "Дозвола одбијена",
+    "check_connection": "Провери везу",
+    "check_provider": "Провери стање добављача",
+    "respect_rate_limit": "Сачекај укидање ограничења учесталости",
+    "check_credentials": "Провери приступне податке",
+    "check_usage": "Провери ограничења коришћења",
+    "reduce_context": "Смањи контекст",
+    "inspect_tool_result": "Провери резултат алата",
+    "respect_permission": "Провери дозволе",
+    "inspect_error": "Прегледај грешку",
+    "review_scope": "Провери дозвољени опсег",
+    "retryHelp": "Само уграђени покушаји, до 3, уз одлагање добављача.",
+    "compactHelp": "Једно уграђено сажимање, без поновног слања."
   },
   "tg": {
     "title": "Барқарорсозии ҷаласа",
@@ -1855,7 +2983,25 @@ const i18n = {
     "server": "Сервери таъминкунанда дастнорас аст",
     "rate": "Дархостҳои аз ҳад зиёд",
     "auth": "Мушкили воридшавӣ ё дастрасӣ",
-    "quota": "Ҳадди истифода ба охир расид"
+    "quota": "Ҳадди истифода ба охир расид",
+    "retry": "Бо таъхир такрор кунед",
+    "diagnose": "Ташхис",
+    "compact": "Контекстро фишурда кунед",
+    "context": "Равзанаи контекст пур аст",
+    "tool": "Хатои асбоб",
+    "permission": "Иҷозат рад шуд",
+    "check_connection": "Пайвастро санҷед",
+    "check_provider": "Ҳолати таъминкунандаро санҷед",
+    "respect_rate_limit": "Барқарор шудани маҳдудияти басомадро интизор шавед",
+    "check_credentials": "Маълумоти воридшавиро санҷед",
+    "check_usage": "Ҳадди истифодаро санҷед",
+    "reduce_context": "Контекстро кам кунед",
+    "inspect_tool_result": "Натиҷаи асбобро санҷед",
+    "respect_permission": "Иҷозатҳоро санҷед",
+    "inspect_error": "Хаторо омӯзед",
+    "review_scope": "Доираи иҷозатшударо санҷед",
+    "retryHelp": "Танҳо кӯшишҳои дохилӣ то 3 бор бо таъхири таъминкунанда.",
+    "compactHelp": "Як фишурдани дохилӣ, бе фиристодани такрорӣ."
   },
   "tk": {
     "title": "Sessiýany dikeltmek",
@@ -1884,7 +3030,25 @@ const i18n = {
     "server": "Üpjün edijiniň serweri elýeterli däl",
     "rate": "Haýyşlar örän köp",
     "auth": "Giriş ýa-da elýeterlilik meselesi",
-    "quota": "Ulanyş çägine ýetildi"
+    "quota": "Ulanyş çägine ýetildi",
+    "retry": "Garaşyp gaýtadan synanyş",
+    "diagnose": "Anyklama",
+    "compact": "Konteksti gys",
+    "context": "Kontekst penjiresi doly",
+    "tool": "Gural ýalňyşlygy",
+    "permission": "Rugsat ret edildi",
+    "check_connection": "Baglanyşygy barla",
+    "check_provider": "Üpjün edijiniň ýagdaýyny barla",
+    "respect_rate_limit": "Ýygylyk çäginiň aýrylmagyna garaş",
+    "check_credentials": "Giriş maglumatlaryny barla",
+    "check_usage": "Ulanyş çäklerini barla",
+    "reduce_context": "Konteksti azalt",
+    "inspect_tool_result": "Guralyň netijesini barla",
+    "respect_permission": "Rugsatlary barla",
+    "inspect_error": "Ýalňyşy barla",
+    "review_scope": "Rugsat berlen çägi barla",
+    "retryHelp": "Diňe içerki synanyşyklar, 3-e çenli, üpjün edijiniň garaşyşyna görä.",
+    "compactHelp": "Bir içerki gysyş, haýyş gaýtadan iberilmeýär."
   },
   "uz": {
     "title": "Seansni tiklash",
@@ -1913,7 +3077,25 @@ const i18n = {
     "server": "Provayder serveri mavjud emas",
     "rate": "Juda ko‘p so‘rov",
     "auth": "Kirish yoki ruxsat muammosi",
-    "quota": "Foydalanish limiti tugadi"
+    "quota": "Foydalanish limiti tugadi",
+    "retry": "Kechikish bilan qayta urinish",
+    "diagnose": "Diagnostika",
+    "compact": "Kontekstni siqish",
+    "context": "Kontekst oynasi to‘lgan",
+    "tool": "Vosita xatosi",
+    "permission": "Ruxsat rad etildi",
+    "check_connection": "Ulanishni tekshiring",
+    "check_provider": "Provayder holatini tekshiring",
+    "respect_rate_limit": "So‘rov tezligi limiti tiklanishini kuting",
+    "check_credentials": "Kirish ma’lumotlarini tekshiring",
+    "check_usage": "Foydalanish limitlarini tekshiring",
+    "reduce_context": "Kontekstni kamaytiring",
+    "inspect_tool_result": "Vosita natijasini tekshiring",
+    "respect_permission": "Ruxsatlarni tekshiring",
+    "inspect_error": "Xatoni tekshiring",
+    "review_scope": "Ruxsat etilgan doirani tekshiring",
+    "retryHelp": "Faqat ichki urinishlar, 3 tagacha, provayder kutish vaqtiga rioya qilinadi.",
+    "compactHelp": "Bir ichki siqish, so‘rov qayta yuborilmaydi."
   }
 };
 
@@ -2098,7 +3280,7 @@ function createUpdater(current) {
 const {Plugin,SettingsPage,Ipc,Command}=require('@opencode/plugin/gui');
 const {Schema}=require('effect');
 const {createSignal,createMemo,createEffect,createComponent,onMount,onCleanup,Show}=require('solid-js');
-const metadata={"version":"0.1.3","copyright":"© 2026 ItanBlackwell"};
+const metadata={"version":"0.1.4","copyright":"© 2026 ItanBlackwell"};
 const REPO='https://github.com/ItanBlackwell/opencode-session-recovery';
 const UpdateStatus=Schema.Struct({mode:Schema.String,state:Schema.String,version:Schema.NullOr(Schema.String),checkedAt:Schema.Number,errorCode:Schema.NullOr(Schema.String)});
 const Updates=Ipc.define({id:ID+'.updates.v1',state:UpdateStatus,methods:{
@@ -2112,7 +3294,10 @@ const issueCodes={
   server:'HTTP 5xx',
   rate:'HTTP 429 · rate_limit_exceeded',
   auth:'HTTP 401 / 403 · invalid_api_key',
-  quota:'insufficient_quota · quota_exceeded'
+  quota:'insufficient_quota · quota_exceeded',
+  context:'context_length_exceeded',
+  tool:'tool.execution',
+  permission:'permission.rejected'
 };
 exports.default=Plugin.define({
   i18n,
@@ -2141,12 +3326,12 @@ exports.default=Plugin.define({
         try{
           const policy=normalizeSettings(await client().settings({}));
           const action=policy.actions[failure.issue];
-          if(!active||action!=='review'||!unique(failure.sessionID+':'+failure.issue))return;
-          ctx.toast.show({title:t('title')+': '+title(failure.issue),description:t('reviewHelp')+' · '+failure.sessionID+' · session-recovery/drafts/',variant:'error',persistent:['cyber','policy'].includes(failure.issue),duration:8000});
+          if(!active||!action||action==='none'||!unique(failure.sessionID+':'+failure.issue+':'+action))return;
+          ctx.toast.show({title:t('title')+': '+title(failure.issue),description:(action==='review'?t('reviewHelp')+' · session-recovery/drafts/':action==='diagnose'?t(recommendations[failure.issue]):action==='retry'?t('retryHelp'):action==='compact'?t('compactHelp'):t('notify'))+' · '+failure.sessionID,variant:'error',persistent:['cyber','policy'].includes(failure.issue),duration:8000});
         }catch{}
       };
       const stops=[];
-      for(const type of ['session.execution.failed','session.step.failed'])try{stops.push(data.on(type,handler));}catch{}
+      for(const type of ['session.execution.failed','session.step.failed','session.tool.failed','session.compaction.failed'])try{stops.push(data.on(type,handler));}catch{}
       onCleanup(()=>{active=false;for(const stop of stops)if(typeof stop==='function')stop();});
     });
     let notified=null,alive=true,polling=false;
@@ -2211,7 +3396,7 @@ exports.default=Plugin.define({
       const Button=(label,fn,disabled=()=>false,variant)=>make(ui.Button,{size:'small',variant,get disabled(){return disabled();},onClick:fn,get children(){return t(label);}});
       const selectAction=key=>make(ui.SettingsRow,{
         id:key,get title(){return title(key);},
-        get description(){return issueCodes[key];},
+        get description(){const action=config()?.actions[key];const help=action==='review'?t('reviewHelp'):action==='retry'?t('retryHelp'):action==='compact'?t('compactHelp'):action==='diagnose'?t(recommendations[key]):'';return [issueCodes[key],help].filter(Boolean).join(' · ');},
         get children(){return make(ui.Select,{
           get label(){return title(key);},get disabled(){return busy();},
           get value(){return config()?.actions[key]??'none';},
@@ -2236,7 +3421,7 @@ exports.default=Plugin.define({
         get actions(){return make(Show,{get when(){return dirty();},get children(){return [Button('common.cancel',cancel,busy),Button('common.save',()=>void save(),()=>busy()||!dirty(),'contrast')];}});},
         get children(){return [
           make(Show,{get when(){return error();},get children(){return make(ui.SettingsSection,{get children(){return make(ui.SettingsRow,{get title(){return t('common.requestFailed');},get children(){return Button('common.retry',()=>void load(),busy);}});}});}}),
-          make(Show,{get when(){return config();},get fallback(){return !error()&&ui.Loader?make(ui.Loader,{}):undefined;},get children(){return make(ui.SettingsSection,{get title(){return t('errorHandling');},get description(){return t('reviewHelp')+' · session-recovery/drafts/';},get children(){return issueKeys.map(selectAction);}});}}),
+          make(Show,{get when(){return config();},get fallback(){return !error()&&ui.Loader?make(ui.Loader,{}):undefined;},get children(){return make(ui.SettingsSection,{get title(){return t('errorHandling');},get children(){return issueKeys.map(selectAction);}});}}),
           make(ui.SettingsSection,{get title(){return t('updates')+' · v'+metadata.version;},get children(){return [
             make(ui.SettingsRow,{id:'updates',get title(){return t('updates');},get description(){return t('helpUpdate');},get children(){return make(ui.Select,{get label(){return t('updates');},get disabled(){return updateDisabled();},get value(){return updates()?.mode??'notify';},get options(){return [{value:'notify',label:t('notify')},{value:'auto',label:t('automatic')},{value:'manual',label:t('manual')}];},onChange:mode=>void update(c=>c.setMode({mode}))});}}),
             make(ui.SettingsRow,{get title(){return updateDescription()||t('updates');},get children(){return [

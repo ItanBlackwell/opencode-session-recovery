@@ -67,6 +67,7 @@ function draftManager(ctx, controller, record, store) {
       }
     },
     lifecycle(event,failure) {
+      if(typeof event?.type!=='string')return;
       const data=event.data??event.properties??{};
       const entry=states.get(data.sessionID??data.sessionId??failure?.sessionID);
       if(!entry)return;

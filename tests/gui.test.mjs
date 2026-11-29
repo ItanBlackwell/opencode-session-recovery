@@ -32,11 +32,19 @@ test('Desktop settings registration and opt-in notifications',async()=>{
   };
   plugin.setup(ctx);
   const page=pages.find(p=>p.token===SettingsPage).value;
-  assert.equal(page.id,'session-recovery');assert.equal(page.title,'Восстановление сессий');assert.equal(page.entries.length,9);assert.equal(page.entries.find(x=>x.id==='network').title,'Проблема с интернет-соединением');
+  assert.equal(page.id,'session-recovery');assert.equal(page.title,'Восстановление сессий');assert.equal(page.entries.length,12);assert.equal(page.entries.find(x=>x.id==='network').title,'Проблема с интернет-соединением');
   const event={type:'session.execution.failed',data:{sessionID:'s',error:{code:'cyber_policy'}}};
   await handlers.get(event.type)(event);assert.equal(toasts.length,0);
   config={...config,actions:{...config.actions,cyber:'review'}};
   await handlers.get(event.type)(event);await handlers.get(event.type)(event);
   assert.equal(toasts.length,1);assert.equal(toasts[0].persistent,true);assert.match(toasts[0].description,/Подготовить черновик для ручной проверки/);
+  config={...config,actions:{...config.actions,auth:'diagnose',tool:'diagnose',network:'retry',context:'compact'}};
+  for(const [error,type] of [[{type:'provider.auth',status:401},'session.execution.failed'],[{type:'tool.execution'},'session.tool.failed'],[{type:'provider.transport'},'session.step.failed'],[{type:'provider.invalid-request',message:'context_length_exceeded'},'session.execution.failed']])
+    await handlers.get(type)({type,data:{sessionID:'x',error}});
+  assert.equal(toasts.length,5);
+  assert.match(toasts[1].description,/Проверьте авторизацию/);
+  assert.match(toasts[2].description,/Проверьте результат инструмента/);
+  assert.match(toasts[3].description,/штатные повторы/);
+  assert.match(toasts[4].description,/штатное сжатие/);
   for(const cleanup of cleanups)cleanup();assert.equal(handlers.size,0);
 });

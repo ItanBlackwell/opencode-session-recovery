@@ -1,1 +1,1 @@
-Version 0.1.2: static V8 and mocked checks performed; Node and Windows smoke tests are provided in CI. Live Desktop, provider and remote update installation not yet verified.
+v0.1.4: synthetic recovery action tests, GUI mock and Windows installer smoke tests are defined in CI. See the matching commit's GitHub Actions run for verified results. Live OpenCode Desktop is not tested.
