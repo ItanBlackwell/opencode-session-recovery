@@ -1898,11 +1898,11 @@ exports.default=Plugin.define({
       let active=true;
       const handler=async event=>{
         const failure=parseFailure(event);
-        if(!failure||!unique(failure.sessionID+':'+failure.issue))return;
+        if(!failure)return;
         try{
           const policy=normalizeSettings(await client().settings({}));
           const action=policy.actions[failure.issue];
-          if(!active||!['notify','stop','limit','review'].includes(action))return;
+          if(!active||!['notify','stop','limit','review'].includes(action)||!unique(failure.sessionID+':'+failure.issue))return;
           ctx.toast.show({title:t('title')+': '+title(failure.issue),description:t(action)+' · '+failure.sessionID+(action==='review'?' · session-recovery/drafts/':''),variant:'error',persistent:['cyber','policy'].includes(failure.issue),duration:8000});
         }catch{}
       };
