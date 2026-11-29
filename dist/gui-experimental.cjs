@@ -86,7 +86,7 @@ function configuredRetry(event,settings) {
   if(action==='limit'&&event.decision?.retry===true&&Number.isFinite(event.attempt)&&event.attempt>=settings.maxNativeRetries) return {retry:false};
   return event.decision;
 }
-function settingsSchema(Rpc) {
+function settingsSchema(Rpc = {define: value => value}) {
   const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
   const config=object({actions:object(Object.fromEntries(issueKeys.map(key=>[key,{type:'string',enum:[...choices[key]]}]))),maxNativeRetries:{type:'integer',minimum:1,maximum:10}});
   const error=object({method:{type:'string'}});

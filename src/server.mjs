@@ -26,7 +26,7 @@ export function settingsStore(root=configRoot()) {
 function logger(enabled = true) {
   const unique = deduper();
   return (failure) => {
-    if (!enabled || !unique(failure.sessionID + ':' + failure.kind)) return;
+    if (!enabled || !unique(failure.sessionID + ':' + (failure.issue??failure.kind))) return;
     try {
       const dir = join(configRoot(), 'session-recovery');
       mkdirSync(dir, { recursive: true });
@@ -95,7 +95,7 @@ export default {
   id: ID,
   async setup(ctx) {
     if(ctx.options?.enabled===false)return;
-    const store=settingsStore(), record=logger(ctx.options?.log!==false);
+    const store=settingsStore(), record=logger();
     const controller=new AbortController(), registrations=[];
     let retryReady=false;
     const drafts=draftManager(ctx,controller,record,store);
@@ -114,8 +114,7 @@ export default {
     }
     if(ctx.rpc?.register){
       try{
-        const {Rpc}=await import('@opencode/plugin/rpc');
-        const definition=settingsSchema(Rpc);
+        const definition=settingsSchema();
         const handle=(method,fn)=>async(input,context)=>{
           try{return fn(input);}catch(error){
             if(context?.error)return context.error('operation_failed','Session Recovery settings error',{method});
@@ -141,7 +140,7 @@ export default {
   },
   async server({client}={},options={}){
     if(options.enabled===false)return {};
-    const store=settingsStore(), record=logger(options.log!==false), unique=deduper();
+    const store=settingsStore(), record=logger(), unique=deduper();
     return {event:async({event})=>{
       const failure=parseFailure(event);
       if(!failure)return;
