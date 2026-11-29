@@ -1,7 +1,7 @@
 {
   "name": "opencode-session-recovery",
-  "version": "0.1.1",
-  "description": "Session diagnostics, native retry limits and review-only clarification drafts for OpenCode",
+  "version": "0.1.2",
+  "description": "Configurable session diagnostics and native retry handling for OpenCode",
   "type": "module",
   "private": true,
   "license": "MPL-2.0",
@@ -12,15 +12,26 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "portable": "npm run build && python tools/portable.py"
   },
   "author": "ItanBlackwell",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ItanBlackwell/opencode-session-recovery.git"
   },
-  "homepage": "https://github.com/ItanBlackwell/opencode-session-recovery#readme",
+  "homepage": "https://github.com/ItanBlackwell/opencode-session-recovery",
   "bugs": {
     "url": "https://github.com/ItanBlackwell/opencode-session-recovery/issues"
-  }
+  },
+  "copyright": "© 2026 ItanBlackwell",
+  "engines": {
+    "node": ">=22.12.0",
+    "opencode": ">=2.2.0"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "session-recovery"
+  ]
 }

@@ -28,7 +28,7 @@ function parseFailure(event) {
   const sessionID = data.sessionID ?? data.sessionId ?? data.info?.sessionID;
   if (typeof sessionID !== 'string' || !sessionID || sessionID.length > 256) return null;
   const error = data.error ?? data.failure ?? data.reason ?? data.info?.error;
-  return { sessionID, kind: classify(error), event: event.type };
+  return { sessionID, kind: classify(error), issue: issueOf(error), event: event.type };
 }
 function isCyberPolicyEvent(event) {
   if (event?.type !== 'session.execution.failed') return false;
@@ -52,23 +52,72 @@ function deduper(windowMs = 15000, max = 512) {
     return true;
   };
 }
-const guidance = Object.freeze({
-  policy: ['Request blocked by provider policy', 'Review the original request in its existing session. If it was a false positive, clarify the legitimate objective and actual authorized scope in your own words. Remove any genuinely unsafe action; do not conceal it. For authorized security work requiring different safeguards, use the provider’s official access process. On V2, Session Recovery can request a clarification draft in the existing context after a terminal cyber_policy error. Check the session-recovery/drafts folder in the global OpenCode configuration directory. No task is automatically resubmitted.'],
-  account: ['Account or access error', 'Check authentication, account permissions or quota. No request has been replayed.'],
-  'rate-limit': ['Provider rate limit', 'OpenCode may retry according to its native retry schedule. Check limits before manually continuing.'],
-  transient: ['Temporary provider failure', 'OpenCode manages native retries. Review completed edits and tool actions before manually continuing a stopped session.'],
-  unknown: ['Session stopped', 'Review the original error in the session and inspect completed work before continuing.'],
-});
+const issueKeys = ['cyber','policy','network','server','rate','auth','quota','unknown'];
+const choices = Object.freeze(Object.fromEntries(issueKeys.map(key=>[key,Object.freeze([
+  'none','log','notify',
+  ...(key==='unknown'?[]:['stop']),
+  ...(['network','server','rate'].includes(key)?['limit']:[]),
+  ...(key==='cyber'?['review']:[])
+])])));
+function issueOf(error) {
+  const kind = classify(error), value = errorFields(error).join(' ').toLowerCase();
+  if(kind==='policy') return /\bcyber_policy\b|possible cybersecurity risk/.test(value)?'cyber':'policy';
+  if(kind==='account') return /\b(?:insufficient_quota|quota_exceeded|billing_hard_limit)\b/.test(value)?'quota':'auth';
+  if(kind==='rate-limit') return 'rate';
+  if(kind==='transient') return /\b(?:econnreset|etimedout|eai_again|socket hang up|network error|connection reset)\b/.test(value)?'network':'server';
+  return 'unknown';
+}
+function defaults() { return { actions:Object.fromEntries(issueKeys.map(k=>[k,'none'])), maxNativeRetries:3 }; }
+function normalizeSettings(value) {
+  if(!value || typeof value!=='object' || !value.actions || typeof value.actions!=='object') throw new Error('Invalid settings');
+  const result=defaults();
+  for(const key of issueKeys) {
+    const action=value.actions[key];
+    if(!choices[key].includes(action)) throw new Error('Invalid action: '+key);
+    result.actions[key]=action;
+  }
+  if(!Number.isInteger(value.maxNativeRetries)||value.maxNativeRetries<1||value.maxNativeRetries>10) throw new Error('Invalid retry limit');
+  result.maxNativeRetries=value.maxNativeRetries;
+  return result;
+}
+function configuredRetry(event,settings) {
+  const action=settings.actions[issueOf(event.error)];
+  if(action==='stop'||action==='review') return {retry:false};
+  if(action==='limit'&&event.decision?.retry===true&&Number.isFinite(event.attempt)&&event.attempt>=settings.maxNativeRetries) return {retry:false};
+  return event.decision;
+}
+function settingsSchema(Rpc) {
+  const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
+  const config=object({actions:object(Object.fromEntries(issueKeys.map(key=>[key,{type:'string',enum:[...choices[key]]}]))),maxNativeRetries:{type:'integer',minimum:1,maximum:10}});
+  const error=object({method:{type:'string'}});
+  const method=(input,output)=>({input,output,errors:{operation_failed:error}});
+  return Rpc.define({id:'session-recovery',methods:{settings:method(object({}),config),save:method(config,config)},events:{}});
+}
 
 // Copyright (c) 2026 ItanBlackwell
 // SPDX-License-Identifier: MPL-2.0
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file, see https://mozilla.org/MPL/2.0/.
-import { appendFileSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, renameSync, statSync, writeFileSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 const configRoot = () => process.env.OPENCODE_CONFIG_DIR || join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'opencode');
+export function settingsStore(root=configRoot()) {
+  const dir=join(root,'session-recovery'), file=join(dir,'settings-v2.json');
+  return {
+    read() { try{return normalizeSettings(JSON.parse(readFileSync(file,'utf8')));}catch(e){if(e.code==='ENOENT')return defaults();throw e;} },
+    safe() { try{return this.read();}catch{return defaults();} },
+    write(input) {
+      const value=normalizeSettings(input);
+      mkdirSync(dir,{recursive:true,mode:0o700});
+      const temp=file+'.'+randomUUID()+'.tmp';
+      try{writeFileSync(temp,JSON.stringify(value,null,2)+'\n',{flag:'wx',mode:0o600});renameSync(temp,file);}
+      finally{try{unlinkSync(temp);}catch{}}
+      return value;
+    }
+  };
+}
 function logger(enabled = true) {
   const unique = deduper();
   return (failure) => {
@@ -91,7 +140,7 @@ function saveDraft(sessionID, text) {
   const file = join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${key}-${randomUUID().slice(0,8)}.txt`);
   writeFileSync(file, `Session: ${sessionID}\nReview only. Not submitted or approved.\n\n${text}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
 }
-function draftManager(ctx, controller, record, options) {
+function draftManager(ctx, controller, record, store) {
   const states = new Map();
   const active = new Set();
   let ready = false;
@@ -116,10 +165,10 @@ function draftManager(ctx, controller, record, options) {
       if (active.has(event.sessionID)) for (const key of Object.keys(event.tools ?? {})) delete event.tools[key];
     },
     async review(failure) {
-      if (!ready || controller.signal.aborted || options.clarificationDraft === false) return;
+      if (!ready || controller.signal.aborted || store.safe().actions.cyber !== 'review') return;
       const id = failure.sessionID;
-      const entry = state(id);
-      if (!entry || entry.used || active.has(id)) return;
+      const entry = states.get(id);
+      if (!entry?.messageID || entry.used || active.has(id)) return;
       // Claim before awaiting; only a newly admitted user message resets the claim.
       entry.used = true;
       const messageID = entry.messageID;
@@ -128,7 +177,7 @@ function draftManager(ctx, controller, record, options) {
       try {
         report('draft-started');
         const result = await ctx.session.generate({ sessionID: id, prompt: REVIEW_PROMPT }, { signal: controller.signal });
-        if (controller.signal.aborted || entry.messageID !== messageID) return;
+        if (controller.signal.aborted || entry.messageID !== messageID || store.safe().actions.cyber !== 'review') return;
         if (typeof result?.text !== 'string' || !result.text.trim()) { report('draft-unavailable'); return; }
         saveDraft(id, result.text.slice(0, 16000));
         report('draft-ready');
@@ -140,50 +189,63 @@ function draftManager(ctx, controller, record, options) {
 export default {
   id: ID,
   async setup(ctx) {
-    const options = ctx.options ?? {};
-    if (options.enabled === false) return;
-    const record = logger(options.log !== false);
-    const controller = new AbortController();
-    const limit = Number.isInteger(options.maxNativeRetries) && options.maxNativeRetries >= 1 && options.maxNativeRetries <= 10 ? options.maxNativeRetries : 3;
-    let registration;
+    if(ctx.options?.enabled===false)return;
+    const store=settingsStore(), record=logger(ctx.options?.log!==false);
+    const controller=new AbortController(), registrations=[];
+    let retryReady=false;
+    const drafts=draftManager(ctx,controller,record,store);
     try {
-      registration = await ctx.session.hook('retry', event => {
-        event.decision = retryDecision(event, limit);
-      });
-    } catch { /* older SDK: observer mode */ }
-    const drafts = draftManager(ctx, controller, record, options);
-    const registrations = [];
-    if (registration && options.clarificationDraft !== false && typeof ctx.session?.generate === 'function') {
-      try {
-        registrations.push(await ctx.session.hook('prompt', drafts.admission));
-        registrations.push(await ctx.session.hook('generate', drafts.restrict));
+      registrations.push(await ctx.session.hook('retry',event=>{
+        event.decision=configuredRetry(event,store.safe());
+      }));
+      retryReady=true;
+    } catch {}
+    if(retryReady&&typeof ctx.session?.generate==='function'){
+      try{
+        registrations.push(await ctx.session.hook('prompt',drafts.admission));
+        registrations.push(await ctx.session.hook('generate',drafts.restrict));
         drafts.enable();
-      } catch { /* fail closed if the host cannot register review-only hooks */ }
+      }catch{}
     }
-    if (ctx.event?.subscribe) void (async () => {
-      try {
-        for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
-          const failure = parseFailure(event);
-          if (failure) {
-            record(failure);
-            if (isCyberPolicyEvent(event)) void drafts.review(failure);
+    if(ctx.rpc?.register){
+      try{
+        const {Rpc}=await import('@opencode/plugin/rpc');
+        const definition=settingsSchema(Rpc);
+        const handle=(method,fn)=>async(input,context)=>{
+          try{return fn(input);}catch(error){
+            if(context?.error)return context.error('operation_failed','Session Recovery settings error',{method});
+            throw error;
           }
+        };
+        registrations.push(await ctx.rpc.register(definition,{settings:handle('settings',()=>store.read()),save:handle('save',value=>store.write(value))}));
+      }catch(error){console.warn('[session-recovery] settings RPC unavailable:',error?.message);}
+    }
+    if(ctx.event?.subscribe)void(async()=>{
+      try{
+        for await(const event of ctx.event.subscribe({signal:controller.signal})){
+          const failure=parseFailure(event);
+          if(!failure)continue;
+          const action=store.safe().actions[failure.issue];
+          if(action==='none')continue;
+          record({...failure,action});
+          if(action==='review'&&isCyberPolicyEvent(event))void drafts.review(failure);
         }
-      } catch { /* host shutdown or unavailable stream */ }
+      }catch{}
     })();
-    return async () => { controller.abort(); await Promise.allSettled([registration, ...registrations].filter(Boolean).map(r => Promise.resolve().then(() => r.dispose?.()))); };
+    return async()=>{controller.abort();await Promise.allSettled(registrations.filter(Boolean).map(r=>Promise.resolve().then(()=>r.dispose?.())));};
   },
-  async server({ client } = {}, options = {}) {
-    if (options.enabled === false) return {};
-    const record = logger(options.log !== false);
-    const unique = deduper();
-    return { event: async ({ event }) => {
-      const failure = parseFailure(event);
-      if (!failure) return;
-      record(failure);
-      if (failure.kind === 'policy' && unique(failure.sessionID + ':policy')) {
-        try { await client?.tui?.showToast?.({ body: { title: 'Session Recovery', message: 'Provider policy blocked this request. Review the original request and clarify the legitimate scope manually. No automatic resubmission.', variant: 'warning', duration: 8000 } }); } catch {}
+  async server({client}={},options={}){
+    if(options.enabled===false)return {};
+    const store=settingsStore(), record=logger(options.log!==false), unique=deduper();
+    return {event:async({event})=>{
+      const failure=parseFailure(event);
+      if(!failure)return;
+      const action=store.safe().actions[failure.issue];
+      if(action==='none')return;
+      record({...failure,action});
+      if(['notify','stop','limit','review'].includes(action)&&unique(failure.sessionID+':'+failure.issue)){
+        try{await client?.tui?.showToast?.({body:{title:'Session Recovery',message:failure.issue+' · '+action+' (V1: diagnostic only)',variant:'warning',duration:8000}});}catch{}
       }
-    } };
-  },
+    }};
+  }
 };

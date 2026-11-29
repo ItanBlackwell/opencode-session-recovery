@@ -1,4 +1,5 @@
 node_modules/
+artifacts/
 *.zip
 *.sha256
 *.log
