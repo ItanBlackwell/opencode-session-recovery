@@ -9,7 +9,7 @@ const i18n = {
     "title": "Session Recovery",
     "errorHandling": "Error handling",
     "none": "Nothing",
-    "review": "Rephrase",
+    "review": "Clarify task",
     "unknown": "Unknown error",
     "updates": "Updates",
     "notify": "Notify me",
@@ -50,13 +50,16 @@ const i18n = {
     "inspect_error": "Inspect error",
     "review_scope": "Review allowed scope",
     "retryHelp": "Native retries only; up to 3, respecting provider delay.",
-    "compactHelp": "One native compaction; no request replay."
+    "compactHelp": "One native compaction; no request replay.",
+    "reviewReady": "Review the text and send it yourself.",
+    "reviewWait": "Clarification ready. Waiting for an empty, idle input.",
+    "reviewStopped": "Automatic clarification stopped. Review the task manually."
   },
   "zh": {
     "title": "会话恢复",
     "errorHandling": "错误处理",
     "none": "不执行任何操作",
-    "review": "重新表述",
+    "review": "澄清任务",
     "unknown": "未知错误",
     "updates": "更新",
     "notify": "通知我",
@@ -97,13 +100,16 @@ const i18n = {
     "inspect_error": "检查错误",
     "review_scope": "确认允许的范围",
     "retryHelp": "仅内置重试，最多3次，遵守服务方延迟。",
-    "compactHelp": "仅压缩一次，不重发请求。"
+    "compactHelp": "仅压缩一次，不重发请求。",
+    "reviewReady": "检查文本后自行发送。",
+    "reviewWait": "澄清已准备好，等待输入框为空且会话空闲。",
+    "reviewStopped": "自动澄清已停止，请手动检查任务。"
   },
   "zht": {
     "title": "工作階段復原",
     "errorHandling": "錯誤處理",
     "none": "不執行任何操作",
-    "review": "重新表述",
+    "review": "釐清任務",
     "unknown": "未知錯誤",
     "updates": "更新",
     "notify": "通知我",
@@ -144,13 +150,16 @@ const i18n = {
     "inspect_error": "檢查錯誤",
     "review_scope": "確認允許的範圍",
     "retryHelp": "僅內建重試，最多3次，遵守服務方延遲。",
-    "compactHelp": "僅壓縮一次，不重送請求。"
+    "compactHelp": "僅壓縮一次，不重送請求。",
+    "reviewReady": "檢查文字後自行送出。",
+    "reviewWait": "釐清已準備好，等待輸入框為空且工作階段閒置。",
+    "reviewStopped": "自動釐清已停止，請手動檢查任務。"
   },
   "ko": {
     "title": "세션 복구",
     "errorHandling": "오류 처리",
     "none": "아무 작업도 하지 않음",
-    "review": "다시 표현",
+    "review": "작업 명확히 하기",
     "unknown": "알 수 없는 오류",
     "updates": "업데이트",
     "notify": "알림 받기",
@@ -191,13 +200,16 @@ const i18n = {
     "inspect_error": "오류 확인",
     "review_scope": "허용 범위 확인",
     "retryHelp": "기본 재시도만 최대 3회, 제공자 지연 준수.",
-    "compactHelp": "기본 압축 1회, 요청 재전송 없음."
+    "compactHelp": "기본 압축 1회, 요청 재전송 없음.",
+    "reviewReady": "텍스트를 검토하고 직접 보내세요.",
+    "reviewWait": "명확화가 준비되었습니다. 입력란이 비고 세션이 유휴 상태가 되기를 기다립니다.",
+    "reviewStopped": "자동 명확화가 중지되었습니다. 직접 작업을 검토하세요."
   },
   "de": {
     "title": "Sitzungswiederherstellung",
     "errorHandling": "Fehlerbehandlung",
     "none": "Nichts tun",
-    "review": "Umformulieren",
+    "review": "Aufgabe präzisieren",
     "unknown": "Unbekannter Fehler",
     "updates": "Updates",
     "notify": "Benachrichtigen",
@@ -238,13 +250,16 @@ const i18n = {
     "inspect_error": "Fehler prüfen",
     "review_scope": "Erlaubten Umfang prüfen",
     "retryHelp": "Nur native Wiederholungen, höchstens 3, Anbieterwartezeit beachten.",
-    "compactHelp": "Einmal native Komprimierung, keine erneute Anfrage."
+    "compactHelp": "Einmal native Komprimierung, keine erneute Anfrage.",
+    "reviewReady": "Text prüfen und selbst senden.",
+    "reviewWait": "Präzisierung bereit. Warte auf leeres Eingabefeld und inaktive Sitzung.",
+    "reviewStopped": "Automatische Präzisierung beendet. Aufgabe manuell prüfen."
   },
   "es": {
     "title": "Recuperación de sesiones",
     "errorHandling": "Gestión de errores",
     "none": "No hacer nada",
-    "review": "Reformular",
+    "review": "Aclarar tarea",
     "unknown": "Error desconocido",
     "updates": "Actualizaciones",
     "notify": "Notificarme",
@@ -285,13 +300,16 @@ const i18n = {
     "inspect_error": "Revisar error",
     "review_scope": "Revisar alcance permitido",
     "retryHelp": "Solo reintentos nativos, hasta 3, respetando la espera del proveedor.",
-    "compactHelp": "Una compactación nativa, sin reenviar la solicitud."
+    "compactHelp": "Una compactación nativa, sin reenviar la solicitud.",
+    "reviewReady": "Revisa el texto y envíalo tú mismo.",
+    "reviewWait": "Aclaración lista. Esperando una entrada vacía y una sesión inactiva.",
+    "reviewStopped": "Aclaración automática detenida. Revisa la tarea manualmente."
   },
   "fr": {
     "title": "Récupération des sessions",
     "errorHandling": "Gestion des erreurs",
     "none": "Ne rien faire",
-    "review": "Reformuler",
+    "review": "Clarifier la tâche",
     "unknown": "Erreur inconnue",
     "updates": "Mises à jour",
     "notify": "Me notifier",
@@ -332,13 +350,16 @@ const i18n = {
     "inspect_error": "Examiner l’erreur",
     "review_scope": "Vérifier le périmètre autorisé",
     "retryHelp": "Tentatives natives uniquement, au plus 3, délai du fournisseur respecté.",
-    "compactHelp": "Une compaction native, sans renvoi de requête."
+    "compactHelp": "Une compaction native, sans renvoi de requête.",
+    "reviewReady": "Vérifiez le texte et envoyez-le vous-même.",
+    "reviewWait": "Clarification prête. En attente d’une saisie vide et d’une session inactive.",
+    "reviewStopped": "Clarification automatique arrêtée. Vérifiez la tâche manuellement."
   },
   "da": {
     "title": "Sessionsgendannelse",
     "errorHandling": "Fejlhåndtering",
     "none": "Gør intet",
-    "review": "Omformuler",
+    "review": "Præciser opgave",
     "unknown": "Ukendt fejl",
     "updates": "Opdateringer",
     "notify": "Giv besked",
@@ -379,13 +400,16 @@ const i18n = {
     "inspect_error": "Undersøg fejlen",
     "review_scope": "Kontrollér tilladt omfang",
     "retryHelp": "Kun indbyggede genforsøg, højst 3, udbyderens ventetid respekteres.",
-    "compactHelp": "Én indbygget komprimering, ingen genafsendelse."
+    "compactHelp": "Én indbygget komprimering, ingen genafsendelse.",
+    "reviewReady": "Gennemgå teksten, og send den selv.",
+    "reviewWait": "Præcisering klar. Venter på tomt input og ledig session.",
+    "reviewStopped": "Automatisk præcisering stoppet. Gennemgå opgaven manuelt."
   },
   "ja": {
     "title": "セッション復旧",
     "errorHandling": "エラー処理",
     "none": "何もしない",
-    "review": "言い換える",
+    "review": "タスクを明確にする",
     "unknown": "不明なエラー",
     "updates": "更新",
     "notify": "通知する",
@@ -426,13 +450,16 @@ const i18n = {
     "inspect_error": "エラーを確認",
     "review_scope": "許可された範囲を確認",
     "retryHelp": "標準の再試行のみ最大3回、提供元の待機時間を遵守。",
-    "compactHelp": "標準の圧縮を1回、リクエストの再送なし。"
+    "compactHelp": "標準の圧縮を1回、リクエストの再送なし。",
+    "reviewReady": "文章を確認し、自分で送信してください。",
+    "reviewWait": "明確化が完了しました。入力欄が空でセッションが待機状態になるまで待ちます。",
+    "reviewStopped": "自動明確化を停止しました。タスクを手動で確認してください。"
   },
   "pl": {
     "title": "Odzyskiwanie sesji",
     "errorHandling": "Obsługa błędów",
     "none": "Nic nie rób",
-    "review": "Przeformułuj",
+    "review": "Doprecyzuj zadanie",
     "unknown": "Nieznany błąd",
     "updates": "Aktualizacje",
     "notify": "Powiadamiaj",
@@ -473,13 +500,16 @@ const i18n = {
     "inspect_error": "Sprawdź błąd",
     "review_scope": "Sprawdź dozwolony zakres",
     "retryHelp": "Tylko wbudowane ponowienia, do 3, z zachowaniem opóźnienia dostawcy.",
-    "compactHelp": "Jedna wbudowana kompakcja, bez ponowienia żądania."
+    "compactHelp": "Jedna wbudowana kompakcja, bez ponowienia żądania.",
+    "reviewReady": "Sprawdź tekst i wyślij go samodzielnie.",
+    "reviewWait": "Doprecyzowanie gotowe. Oczekiwanie na puste pole i bezczynną sesję.",
+    "reviewStopped": "Automatyczne doprecyzowanie zatrzymane. Sprawdź zadanie ręcznie."
   },
   "ru": {
     "title": "Восстановление сессий",
     "errorHandling": "Обработка ошибок",
     "none": "Ничего",
-    "review": "Переформулировать",
+    "review": "Уточнить задачу",
     "unknown": "Неизвестная ошибка",
     "updates": "Обновления",
     "notify": "Уведомлять",
@@ -520,13 +550,16 @@ const i18n = {
     "inspect_error": "Изучите ошибку",
     "review_scope": "Уточните допустимую область задачи",
     "retryHelp": "Только штатные повторы, до 3, с учётом задержки провайдера.",
-    "compactHelp": "Одно штатное сжатие, без повторной отправки запроса."
+    "compactHelp": "Одно штатное сжатие, без повторной отправки запроса.",
+    "reviewReady": "Проверьте текст и отправьте его самостоятельно.",
+    "reviewWait": "Уточнение готово. Ожидается пустое поле ввода и завершение работы сессии.",
+    "reviewStopped": "Автоматическое уточнение остановлено. Проверьте задачу вручную."
   },
   "uk": {
     "title": "Відновлення сеансів",
     "errorHandling": "Обробка помилок",
     "none": "Нічого не робити",
-    "review": "Переформулювати",
+    "review": "Уточнити завдання",
     "unknown": "Невідома помилка",
     "updates": "Оновлення",
     "notify": "Сповіщати",
@@ -567,13 +600,16 @@ const i18n = {
     "inspect_error": "Дослідіть помилку",
     "review_scope": "Уточніть дозволену область",
     "retryHelp": "Лише вбудовані повтори, до 3, із затримкою постачальника.",
-    "compactHelp": "Одне вбудоване стискання, без повторного надсилання."
+    "compactHelp": "Одне вбудоване стискання, без повторного надсилання.",
+    "reviewReady": "Перевірте текст і надішліть його самостійно.",
+    "reviewWait": "Уточнення готове. Очікується порожнє поле та неактивний сеанс.",
+    "reviewStopped": "Автоматичне уточнення зупинено. Перевірте завдання вручну."
   },
   "bs": {
     "title": "Oporavak sesije",
     "errorHandling": "Obrada grešaka",
     "none": "Ne radi ništa",
-    "review": "Preformuliši",
+    "review": "Pojasni zadatak",
     "unknown": "Nepoznata greška",
     "updates": "Ažuriranja",
     "notify": "Obavijesti me",
@@ -614,13 +650,16 @@ const i18n = {
     "inspect_error": "Pregledaj grešku",
     "review_scope": "Provjeri dozvoljeni opseg",
     "retryHelp": "Samo ugrađeni ponovni pokušaji, do 3, uz čekanje pružaoca.",
-    "compactHelp": "Jedno ugrađeno sažimanje, bez ponovnog slanja."
+    "compactHelp": "Jedno ugrađeno sažimanje, bez ponovnog slanja.",
+    "reviewReady": "Pregledaj tekst i pošalji ga samostalno.",
+    "reviewWait": "Pojašnjenje je spremno. Čeka se prazno polje i neaktivna sesija.",
+    "reviewStopped": "Automatsko pojašnjenje zaustavljeno. Pregledaj zadatak ručno."
   },
   "ar": {
     "title": "استعادة الجلسة",
     "errorHandling": "معالجة الأخطاء",
     "none": "عدم اتخاذ أي إجراء",
-    "review": "إعادة الصياغة",
+    "review": "توضيح المهمة",
     "unknown": "خطأ غير معروف",
     "updates": "التحديثات",
     "notify": "أبلغني",
@@ -661,13 +700,16 @@ const i18n = {
     "inspect_error": "افحص الخطأ",
     "review_scope": "راجع النطاق المسموح",
     "retryHelp": "إعادة المحاولة المدمجة فقط حتى 3 مرات مع احترام تأخير المزود.",
-    "compactHelp": "ضغط مدمج واحد دون إعادة إرسال الطلب."
+    "compactHelp": "ضغط مدمج واحد دون إعادة إرسال الطلب.",
+    "reviewReady": "راجع النص وأرسله بنفسك.",
+    "reviewWait": "التوضيح جاهز. في انتظار حقل فارغ وجلسة خاملة.",
+    "reviewStopped": "توقف التوضيح التلقائي. راجع المهمة يدويًا."
   },
   "he": {
     "title": "שחזור הפעלה",
     "errorHandling": "טיפול בשגיאות",
     "none": "ללא פעולה",
-    "review": "ניסוח מחדש",
+    "review": "הבהרת המשימה",
     "unknown": "שגיאה לא ידועה",
     "updates": "עדכונים",
     "notify": "הודע לי",
@@ -708,13 +750,16 @@ const i18n = {
     "inspect_error": "בדיקת השגיאה",
     "review_scope": "בדיקת התחום המותר",
     "retryHelp": "רק ניסיונות מובנים, עד 3, תוך כיבוד השהיית הספק.",
-    "compactHelp": "דחיסה מובנית אחת, ללא שליחה מחדש."
+    "compactHelp": "דחיסה מובנית אחת, ללא שליחה מחדש.",
+    "reviewReady": "בדוק את הטקסט ושלח אותו בעצמך.",
+    "reviewWait": "ההבהרה מוכנה. ממתין לשדה ריק ולהפעלה לא פעילה.",
+    "reviewStopped": "ההבהרה האוטומטית הופסקה. בדוק את המשימה ידנית."
   },
   "no": {
     "title": "Øktgjenoppretting",
     "errorHandling": "Feilhåndtering",
     "none": "Gjør ingenting",
-    "review": "Omformuler",
+    "review": "Presiser oppgaven",
     "unknown": "Ukjent feil",
     "updates": "Oppdateringer",
     "notify": "Varsle meg",
@@ -755,13 +800,16 @@ const i18n = {
     "inspect_error": "Undersøk feilen",
     "review_scope": "Sjekk tillatt omfang",
     "retryHelp": "Bare innebygde forsøk, opptil 3, med leverandørens ventetid.",
-    "compactHelp": "Én innebygd komprimering, ingen ny innsending."
+    "compactHelp": "Én innebygd komprimering, ingen ny innsending.",
+    "reviewReady": "Se gjennom teksten og send den selv.",
+    "reviewWait": "Presisering klar. Venter på tomt felt og ledig økt.",
+    "reviewStopped": "Automatisk presisering stoppet. Gjennomgå oppgaven manuelt."
   },
   "br": {
     "title": "Recuperação de sessões",
     "errorHandling": "Tratamento de erros",
     "none": "Não fazer nada",
-    "review": "Reformular",
+    "review": "Esclarecer tarefa",
     "unknown": "Erro desconhecido",
     "updates": "Atualizações",
     "notify": "Notificar-me",
@@ -802,13 +850,16 @@ const i18n = {
     "inspect_error": "Inspecionar erro",
     "review_scope": "Revisar escopo permitido",
     "retryHelp": "Só tentativas nativas, até 3, respeitando a espera do provedor.",
-    "compactHelp": "Uma compactação nativa, sem reenviar a solicitação."
+    "compactHelp": "Uma compactação nativa, sem reenviar a solicitação.",
+    "reviewReady": "Revise o texto e envie você mesmo.",
+    "reviewWait": "Esclarecimento pronto. Aguardando campo vazio e sessão ociosa.",
+    "reviewStopped": "Esclarecimento automático interrompido. Revise a tarefa manualmente."
   },
   "th": {
     "title": "การกู้คืนเซสชัน",
     "errorHandling": "การจัดการข้อผิดพลาด",
     "none": "ไม่ดำเนินการ",
-    "review": "เรียบเรียงใหม่",
+    "review": "ชี้แจงงาน",
     "unknown": "ข้อผิดพลาดที่ไม่ทราบ",
     "updates": "อัปเดต",
     "notify": "แจ้งเตือนฉัน",
@@ -849,13 +900,16 @@ const i18n = {
     "inspect_error": "ตรวจสอบข้อผิดพลาด",
     "review_scope": "ตรวจสอบขอบเขตที่อนุญาต",
     "retryHelp": "ลองใหม่แบบในตัวสูงสุด 3 ครั้งตามเวลารอของผู้ให้บริการ",
-    "compactHelp": "บีบอัดแบบในตัวครั้งเดียว ไม่ส่งคำขอซ้ำ"
+    "compactHelp": "บีบอัดแบบในตัวครั้งเดียว ไม่ส่งคำขอซ้ำ",
+    "reviewReady": "ตรวจสอบข้อความและส่งด้วยตนเอง",
+    "reviewWait": "เตรียมคำชี้แจงแล้ว รอช่องป้อนข้อมูลว่างและเซสชันหยุดทำงาน",
+    "reviewStopped": "หยุดการชี้แจงอัตโนมัติแล้ว โปรดตรวจสอบงานด้วยตนเอง"
   },
   "tr": {
     "title": "Oturum kurtarma",
     "errorHandling": "Hata işleme",
     "none": "Hiçbir şey yapma",
-    "review": "Yeniden ifade et",
+    "review": "Görevi netleştir",
     "unknown": "Bilinmeyen hata",
     "updates": "Güncellemeler",
     "notify": "Bildir",
@@ -896,13 +950,16 @@ const i18n = {
     "inspect_error": "Hatayı incele",
     "review_scope": "İzin verilen kapsamı incele",
     "retryHelp": "Yalnızca yerleşik denemeler, en fazla 3, sağlayıcı gecikmesine uyar.",
-    "compactHelp": "Tek yerleşik sıkıştırma, istek tekrar gönderilmez."
+    "compactHelp": "Tek yerleşik sıkıştırma, istek tekrar gönderilmez.",
+    "reviewReady": "Metni incele ve kendin gönder.",
+    "reviewWait": "Netleştirme hazır. Boş giriş alanı ve boşta oturum bekleniyor.",
+    "reviewStopped": "Otomatik netleştirme durdu. Görevi elle incele."
   },
   "hi": {
     "title": "सत्र पुनर्प्राप्ति",
     "errorHandling": "त्रुटि प्रबंधन",
     "none": "कुछ न करें",
-    "review": "दोबारा लिखें",
+    "review": "कार्य स्पष्ट करें",
     "unknown": "अज्ञात त्रुटि",
     "updates": "अपडेट",
     "notify": "मुझे सूचित करें",
@@ -943,13 +1000,16 @@ const i18n = {
     "inspect_error": "त्रुटि देखें",
     "review_scope": "अनुमत दायरा देखें",
     "retryHelp": "केवल अंतर्निहित पुनःप्रयास, अधिकतम 3, प्रदाता की देरी के अनुसार।",
-    "compactHelp": "एक अंतर्निहित संक्षेपण, अनुरोध दोबारा नहीं भेजा जाता।"
+    "compactHelp": "एक अंतर्निहित संक्षेपण, अनुरोध दोबारा नहीं भेजा जाता।",
+    "reviewReady": "पाठ की समीक्षा करें और स्वयं भेजें।",
+    "reviewWait": "स्पष्टीकरण तैयार है। खाली इनपुट और निष्क्रिय सत्र की प्रतीक्षा है।",
+    "reviewStopped": "स्वचालित स्पष्टीकरण रुक गया। कार्य की मैन्युअल समीक्षा करें।"
   },
   "nl": {
     "title": "Sessieherstel",
     "errorHandling": "Foutafhandeling",
     "none": "Niets doen",
-    "review": "Herformuleren",
+    "review": "Taak verduidelijken",
     "unknown": "Onbekende fout",
     "updates": "Updates",
     "notify": "Melden",
@@ -990,13 +1050,16 @@ const i18n = {
     "inspect_error": "Bekijk fout",
     "review_scope": "Controleer toegestane reikwijdte",
     "retryHelp": "Alleen ingebouwde pogingen, maximaal 3, met wachttijd van de aanbieder.",
-    "compactHelp": "Eén ingebouwde compressie, geen herverzending."
+    "compactHelp": "Eén ingebouwde compressie, geen herverzending.",
+    "reviewReady": "Controleer de tekst en verstuur die zelf.",
+    "reviewWait": "Verduidelijking klaar. Wachten op leeg invoerveld en inactieve sessie.",
+    "reviewStopped": "Automatische verduidelijking gestopt. Controleer de taak handmatig."
   },
   "id": {
     "title": "Pemulihan sesi",
     "errorHandling": "Penanganan kesalahan",
     "none": "Jangan lakukan apa pun",
-    "review": "Rumuskan ulang",
+    "review": "Perjelas tugas",
     "unknown": "Kesalahan tidak dikenal",
     "updates": "Pembaruan",
     "notify": "Beri tahu saya",
@@ -1037,13 +1100,16 @@ const i18n = {
     "inspect_error": "Periksa kesalahan",
     "review_scope": "Periksa lingkup yang diizinkan",
     "retryHelp": "Hanya percobaan bawaan, maksimal 3, sesuai jeda penyedia.",
-    "compactHelp": "Satu pemadatan bawaan, tanpa mengirim ulang permintaan."
+    "compactHelp": "Satu pemadatan bawaan, tanpa mengirim ulang permintaan.",
+    "reviewReady": "Tinjau teks dan kirim sendiri.",
+    "reviewWait": "Klarifikasi siap. Menunggu input kosong dan sesi tidak aktif.",
+    "reviewStopped": "Klarifikasi otomatis dihentikan. Tinjau tugas secara manual."
   },
   "vi": {
     "title": "Khôi phục phiên",
     "errorHandling": "Xử lý lỗi",
     "none": "Không làm gì",
-    "review": "Diễn đạt lại",
+    "review": "Làm rõ nhiệm vụ",
     "unknown": "Lỗi không xác định",
     "updates": "Cập nhật",
     "notify": "Thông báo cho tôi",
@@ -1084,13 +1150,16 @@ const i18n = {
     "inspect_error": "Xem lỗi",
     "review_scope": "Xem phạm vi được phép",
     "retryHelp": "Chỉ thử lại tích hợp, tối đa 3 lần, tuân thủ thời gian chờ của nhà cung cấp.",
-    "compactHelp": "Nén tích hợp một lần, không gửi lại yêu cầu."
+    "compactHelp": "Nén tích hợp một lần, không gửi lại yêu cầu.",
+    "reviewReady": "Kiểm tra văn bản và tự gửi.",
+    "reviewWait": "Bản làm rõ đã sẵn sàng. Đang chờ ô nhập trống và phiên rảnh.",
+    "reviewStopped": "Đã dừng làm rõ tự động. Hãy kiểm tra nhiệm vụ thủ công."
   },
   "it": {
     "title": "Ripristino sessioni",
     "errorHandling": "Gestione degli errori",
     "none": "Non fare nulla",
-    "review": "Riformula",
+    "review": "Chiarisci attività",
     "unknown": "Errore sconosciuto",
     "updates": "Aggiornamenti",
     "notify": "Avvisami",
@@ -1131,13 +1200,16 @@ const i18n = {
     "inspect_error": "Esamina errore",
     "review_scope": "Verifica ambito consentito",
     "retryHelp": "Solo tentativi nativi, fino a 3, rispettando l’attesa del provider.",
-    "compactHelp": "Una compattazione nativa, senza reinviare la richiesta."
+    "compactHelp": "Una compattazione nativa, senza reinviare la richiesta.",
+    "reviewReady": "Controlla il testo e invialo tu stesso.",
+    "reviewWait": "Chiarimento pronto. In attesa di campo vuoto e sessione inattiva.",
+    "reviewStopped": "Chiarimento automatico interrotto. Controlla l’attività manualmente."
   },
   "ur": {
     "title": "سیشن کی بحالی",
     "errorHandling": "خرابیوں کا انتظام",
     "none": "کچھ نہ کریں",
-    "review": "دوبارہ عبارت لکھیں",
+    "review": "کام واضح کریں",
     "unknown": "نامعلوم خرابی",
     "updates": "اپ ڈیٹس",
     "notify": "مجھے مطلع کریں",
@@ -1178,13 +1250,16 @@ const i18n = {
     "inspect_error": "خرابی دیکھیں",
     "review_scope": "مجاز دائرہ دیکھیں",
     "retryHelp": "صرف اندرونی کوششیں، زیادہ سے زیادہ 3، فراہم کنندہ کے وقفے کے مطابق۔",
-    "compactHelp": "ایک اندرونی اختصار، درخواست دوبارہ نہیں بھیجی جاتی۔"
+    "compactHelp": "ایک اندرونی اختصار، درخواست دوبارہ نہیں بھیجی جاتی۔",
+    "reviewReady": "متن کا جائزہ لیں اور خود بھیجیں۔",
+    "reviewWait": "وضاحت تیار ہے۔ خالی ان پٹ اور غیر فعال سیشن کا انتظار ہے۔",
+    "reviewStopped": "خودکار وضاحت رک گئی۔ کام کا دستی جائزہ لیں۔"
   },
   "pa": {
     "title": "ਸੈਸ਼ਨ ਮੁੜ-ਬਹਾਲੀ",
     "errorHandling": "ਗਲਤੀਆਂ ਦਾ ਪ੍ਰਬੰਧਨ",
     "none": "ਕੁਝ ਨਾ ਕਰੋ",
-    "review": "ਮੁੜ ਲਿਖੋ",
+    "review": "ਕੰਮ ਸਪੱਸ਼ਟ ਕਰੋ",
     "unknown": "ਅਣਜਾਣ ਗਲਤੀ",
     "updates": "اپ ڈیٹس",
     "notify": "مینوں دسو",
@@ -1225,13 +1300,16 @@ const i18n = {
     "inspect_error": "ਗਲਤੀ ਵੇਖੋ",
     "review_scope": "ਮਨਜ਼ੂਰ ਦਾਇਰਾ ਵੇਖੋ",
     "retryHelp": "ਸਿਰਫ਼ ਅੰਦਰੂਨੀ ਕੋਸ਼ਿਸ਼ਾਂ, ਵੱਧ ਤੋਂ ਵੱਧ 3, ਪ੍ਰਦਾਤਾ ਦੀ ਉਡੀਕ ਅਨੁਸਾਰ।",
-    "compactHelp": "ਇੱਕ ਅੰਦਰੂਨੀ ਸੰਕੁਚਨ, ਬੇਨਤੀ ਮੁੜ ਨਹੀਂ ਭੇਜੀ ਜਾਂਦੀ।"
+    "compactHelp": "ਇੱਕ ਅੰਦਰੂਨੀ ਸੰਕੁਚਨ, ਬੇਨਤੀ ਮੁੜ ਨਹੀਂ ਭੇਜੀ ਜਾਂਦੀ।",
+    "reviewReady": "ਲਿਖਤ ਦੀ ਸਮੀਖਿਆ ਕਰੋ ਅਤੇ ਖੁਦ ਭੇਜੋ।",
+    "reviewWait": "ਸਪੱਸ਼ਟੀਕਰਨ ਤਿਆਰ ਹੈ। ਖਾਲੀ ਇਨਪੁੱਟ ਅਤੇ ਵਿਹਲੇ ਸੈਸ਼ਨ ਦੀ ਉਡੀਕ ਹੈ।",
+    "reviewStopped": "ਆਟੋਮੈਟਿਕ ਸਪੱਸ਼ਟੀਕਰਨ ਰੁਕ ਗਿਆ। ਕੰਮ ਦੀ ਹੱਥੀਂ ਸਮੀਖਿਆ ਕਰੋ।"
   },
   "az": {
     "title": "Sessiyanın bərpası",
     "errorHandling": "Xətaların emalı",
     "none": "Heç nə etmə",
-    "review": "Yenidən ifadə et",
+    "review": "Tapşırığı dəqiqləşdir",
     "unknown": "Naməlum xəta",
     "updates": "Yeniləmələr",
     "notify": "Bildiriş ver",
@@ -1272,13 +1350,16 @@ const i18n = {
     "inspect_error": "Xətanı yoxla",
     "review_scope": "İcazəli əhatəni yoxla",
     "retryHelp": "Yalnız daxili cəhdlər, 3 dəfəyədək, təchizatçının gecikməsinə uyğun.",
-    "compactHelp": "Bir daxili sıxma, sorğu yenidən göndərilmir."
+    "compactHelp": "Bir daxili sıxma, sorğu yenidən göndərilmir.",
+    "reviewReady": "Mətni yoxla və özün göndər.",
+    "reviewWait": "Dəqiqləşdirmə hazırdır. Boş giriş sahəsi və boş sessiya gözlənilir.",
+    "reviewStopped": "Avtomatik dəqiqləşdirmə dayandı. Tapşırığı əl ilə yoxla."
   },
   "fi": {
     "title": "Istunnon palautus",
     "errorHandling": "Virheiden käsittely",
     "none": "Älä tee mitään",
-    "review": "Muotoile uudelleen",
+    "review": "Tarkenna tehtävää",
     "unknown": "Tuntematon virhe",
     "updates": "Päivitykset",
     "notify": "Ilmoita",
@@ -1319,13 +1400,16 @@ const i18n = {
     "inspect_error": "Tutki virhe",
     "review_scope": "Tarkista sallittu laajuus",
     "retryHelp": "Vain sisäisiä yrityksiä, enintään 3, tarjoajan viivettä noudattaen.",
-    "compactHelp": "Yksi sisäinen tiivistys, ei pyynnön uudelleenlähetystä."
+    "compactHelp": "Yksi sisäinen tiivistys, ei pyynnön uudelleenlähetystä.",
+    "reviewReady": "Tarkista teksti ja lähetä se itse.",
+    "reviewWait": "Tarkennus valmis. Odotetaan tyhjää syötettä ja vapaata istuntoa.",
+    "reviewStopped": "Automaattinen tarkennus pysäytetty. Tarkista tehtävä käsin."
   },
   "sv": {
     "title": "Sessionsåterställning",
     "errorHandling": "Felhantering",
     "none": "Gör ingenting",
-    "review": "Formulera om",
+    "review": "Förtydliga uppgiften",
     "unknown": "Okänt fel",
     "updates": "Uppdateringar",
     "notify": "Meddela mig",
@@ -1366,13 +1450,16 @@ const i18n = {
     "inspect_error": "Granska felet",
     "review_scope": "Kontrollera tillåtet omfång",
     "retryHelp": "Bara inbyggda försök, högst 3, med leverantörens väntetid.",
-    "compactHelp": "En inbyggd komprimering, ingen omsändning."
+    "compactHelp": "En inbyggd komprimering, ingen omsändning.",
+    "reviewReady": "Granska texten och skicka den själv.",
+    "reviewWait": "Förtydligandet är klart. Väntar på tomt fält och ledig session.",
+    "reviewStopped": "Automatiskt förtydligande stoppat. Granska uppgiften manuellt."
   },
   "am": {
     "title": "ክፍለ ጊዜ መልሶ ማግኘት",
     "errorHandling": "ስህተት አያያዝ",
     "none": "ምንም አታድርግ",
-    "review": "በአዲስ መልክ ጻፍ",
+    "review": "ተግባሩን ግልጽ አድርግ",
     "unknown": "ያልታወቀ ስህተት",
     "updates": "ዝማኔዎች",
     "notify": "አሳውቀኝ",
@@ -1413,13 +1500,16 @@ const i18n = {
     "inspect_error": "ስህተቱን ፈትሽ",
     "review_scope": "የተፈቀደውን ወሰን ፈትሽ",
     "retryHelp": "ውስጣዊ ሙከራዎች ብቻ፣ እስከ 3፣ የአቅራቢውን ቆይታ ያከብራል።",
-    "compactHelp": "አንድ ውስጣዊ ማጠር፣ ጥያቄውን አይደግምም።"
+    "compactHelp": "አንድ ውስጣዊ ማጠር፣ ጥያቄውን አይደግምም።",
+    "reviewReady": "ጽሑፉን ገምግምና ራስህ ላክ።",
+    "reviewWait": "ማብራሪያው ዝግጁ ነው። ባዶ ግቤትና ነፃ ክፍለ ጊዜ ይጠብቃል።",
+    "reviewStopped": "ራስሰር ማብራሪያ ቆሟል። ተግባሩን በእጅ ገምግም።"
   },
   "bg": {
     "title": "Възстановяване на сесии",
     "errorHandling": "Обработка на грешки",
     "none": "Без действие",
-    "review": "Преформулирай",
+    "review": "Уточни задачата",
     "unknown": "Неизвестна грешка",
     "updates": "Обновявания",
     "notify": "Известявай ме",
@@ -1460,13 +1550,16 @@ const i18n = {
     "inspect_error": "Прегледай грешката",
     "review_scope": "Провери разрешения обхват",
     "retryHelp": "Само вградени опити, до 3, със закъснението на доставчика.",
-    "compactHelp": "Едно вградено съкращаване, без повторно изпращане."
+    "compactHelp": "Едно вградено съкращаване, без повторно изпращане.",
+    "reviewReady": "Прегледай текста и го изпрати самостоятелно.",
+    "reviewWait": "Уточнението е готово. Изчаква празно поле и свободна сесия.",
+    "reviewStopped": "Автоматичното уточняване е спряно. Прегледай задачата ръчно."
   },
   "bn": {
     "title": "সেশন পুনরুদ্ধার",
     "errorHandling": "ত্রুটি পরিচালনা",
     "none": "কিছু করবেন না",
-    "review": "পুনর্লিখুন",
+    "review": "কাজ স্পষ্ট করুন",
     "unknown": "অজানা ত্রুটি",
     "updates": "আপডেট",
     "notify": "আমাকে জানান",
@@ -1507,13 +1600,16 @@ const i18n = {
     "inspect_error": "ত্রুটি পরীক্ষা করুন",
     "review_scope": "অনুমোদিত পরিসর পরীক্ষা করুন",
     "retryHelp": "শুধু অন্তর্নির্মিত পুনঃচেষ্টা, সর্বোচ্চ 3, প্রদানকারীর বিরতি মেনে।",
-    "compactHelp": "একবার অন্তর্নির্মিত সংকোচন, অনুরোধ পুনরায় পাঠানো হয় না।"
+    "compactHelp": "একবার অন্তর্নির্মিত সংকোচন, অনুরোধ পুনরায় পাঠানো হয় না।",
+    "reviewReady": "পাঠ্য পর্যালোচনা করে নিজে পাঠান।",
+    "reviewWait": "ব্যাখ্যা প্রস্তুত। খালি ইনপুট ও নিষ্ক্রিয় সেশনের অপেক্ষা চলছে।",
+    "reviewStopped": "স্বয়ংক্রিয় স্পষ্টীকরণ বন্ধ। কাজটি নিজে পর্যালোচনা করুন।"
   },
   "ca": {
     "title": "Recuperació de sessions",
     "errorHandling": "Gestió d'errors",
     "none": "No fer res",
-    "review": "Reformula",
+    "review": "Aclareix la tasca",
     "unknown": "Error desconegut",
     "updates": "Actualitzacions",
     "notify": "Avisa'm",
@@ -1554,13 +1650,16 @@ const i18n = {
     "inspect_error": "Revisa l'error",
     "review_scope": "Revisa l'àmbit permès",
     "retryHelp": "Només reintents natius, fins a 3, respectant l'espera del proveïdor.",
-    "compactHelp": "Una compactació nativa, sense reenviar la sol·licitud."
+    "compactHelp": "Una compactació nativa, sense reenviar la sol·licitud.",
+    "reviewReady": "Revisa el text i envia'l tu mateix.",
+    "reviewWait": "Aclariment preparat. Esperant un camp buit i una sessió inactiva.",
+    "reviewStopped": "Aclariment automàtic aturat. Revisa la tasca manualment."
   },
   "cs": {
     "title": "Obnovení relace",
     "errorHandling": "Zpracování chyb",
     "none": "Nedělat nic",
-    "review": "Přeformulovat",
+    "review": "Upřesnit úlohu",
     "unknown": "Neznámá chyba",
     "updates": "Aktualizace",
     "notify": "Upozorňovat",
@@ -1601,13 +1700,16 @@ const i18n = {
     "inspect_error": "Prozkoumejte chybu",
     "review_scope": "Ověřte povolený rozsah",
     "retryHelp": "Pouze vestavěná opakování, nejvýše 3, s prodlevou poskytovatele.",
-    "compactHelp": "Jedna vestavěná komprese, bez opětovného odeslání."
+    "compactHelp": "Jedna vestavěná komprese, bez opětovného odeslání.",
+    "reviewReady": "Zkontrolujte text a odešlete jej sami.",
+    "reviewWait": "Upřesnění připraveno. Čeká na prázdné pole a nečinnou relaci.",
+    "reviewStopped": "Automatické upřesnění zastaveno. Zkontrolujte úlohu ručně."
   },
   "dv": {
     "title": "ސެޝަން އަލުން ލިބުން",
     "errorHandling": "މައްސަލަ ހައްލުކުރުން",
     "none": "އެއްވެސް ކަމެއް ނުކުރޭ",
-    "review": "އަލުން ލިޔުން",
+    "review": "މަސައްކަތް ސާފުކުރޭ",
     "unknown": "ނޭނގޭ މައްސަލަ",
     "updates": "އަޕްޑޭޓް",
     "notify": "އަންގާ",
@@ -1648,13 +1750,16 @@ const i18n = {
     "inspect_error": "މައްސަލަ ބަލާ",
     "review_scope": "ހުއްދަ ލިބިފައިވާ ދާއިރާ ބަލާ",
     "retryHelp": "އަލުން ކުރުން 3 ފަހަރު އެކަނި، ސާވަރުގެ މަޑުކުރުން ހިމާޔަތް ކުރޭ.",
-    "compactHelp": "އެއްފަހަރު ކުޑަ ކުރޭ، އަލުން އެދުން ނުފޮނުވާ."
+    "compactHelp": "އެއްފަހަރު ކުޑަ ކުރޭ، އަލުން އެދުން ނުފޮނުވާ.",
+    "reviewReady": "ލިޔުން ބަލައި އަމިއްލައަށް ފޮނުވާ.",
+    "reviewWait": "ސާފުކުރުން ތައްޔާރު. ހުސް ގޮޅިއަކަށް މަޑުކުރޭ.",
+    "reviewStopped": "އޮޓޯމެޓިކް ސާފުކުރުން ހުއްޓިއްޖެ. އަތުން ބަލާ."
   },
   "dz": {
     "title": "ལཱ་ཡུན་སླར་གསོ།",
     "errorHandling": "འཛོལ་བ་བཅོས་སྒྲིག།",
     "none": "ག་ནི་ཡང་མ་འབད།",
-    "review": "ཡང་བསྐྱར་བྲིས།",
+    "review": "ལཱ་གསལ་བཟོ།",
     "unknown": "མ་ཤེས་པའི་འཛོལ་བ།",
     "updates": "དུས་མཐུན།",
     "notify": "བརྡ་སྤྲོད།",
@@ -1695,13 +1800,16 @@ const i18n = {
     "inspect_error": "འཛོལ་བ་བརྟག།",
     "review_scope": "གནང་བའི་ཁྱབ་ཚད་བརྟག།",
     "retryHelp": "རང་གི་སླར་རྩོལ་ 3 ཚུན། སར་བར་གྱི་བསྒུག་དུས་ལྟར།",
-    "compactHelp": "བསྡུ་བ་ཚར་གཅིག། ཞུ་བ་སླར་མི་གཏང་།"
+    "compactHelp": "བསྡུ་བ་ཚར་གཅིག། ཞུ་བ་སླར་མི་གཏང་།",
+    "reviewReady": "ཡིག་ཆ་བརྟག་སྟེ་རང་གིས་གཏང་།",
+    "reviewWait": "གསལ་བཟོ་གྲ་སྒྲིག་ཡོད། སྟོང་པའི་ས་ཁོངས་བསྒུག།",
+    "reviewStopped": "རང་བཞིན་གསལ་བཟོ་བཀག་ཡོད། ལག་ཐོག་བརྟག།"
   },
   "el": {
     "title": "Ανάκτηση συνεδρίας",
     "errorHandling": "Διαχείριση σφαλμάτων",
     "none": "Καμία ενέργεια",
-    "review": "Αναδιατύπωση",
+    "review": "Διευκρίνιση εργασίας",
     "unknown": "Άγνωστο σφάλμα",
     "updates": "Ενημερώσεις",
     "notify": "Ειδοποίησέ με",
@@ -1742,13 +1850,16 @@ const i18n = {
     "inspect_error": "Εξετάστε το σφάλμα",
     "review_scope": "Ελέγξτε το επιτρεπόμενο εύρος",
     "retryHelp": "Μόνο ενσωματωμένες επαναλήψεις, έως 3, με την καθυστέρηση του παρόχου.",
-    "compactHelp": "Μία ενσωματωμένη συμπίεση, χωρίς επανάληψη αιτήματος."
+    "compactHelp": "Μία ενσωματωμένη συμπίεση, χωρίς επανάληψη αιτήματος.",
+    "reviewReady": "Ελέγξτε το κείμενο και στείλτε το εσείς.",
+    "reviewWait": "Η διευκρίνιση είναι έτοιμη. Αναμονή για κενή είσοδο και αδρανή συνεδρία.",
+    "reviewStopped": "Η αυτόματη διευκρίνιση σταμάτησε. Ελέγξτε την εργασία χειροκίνητα."
   },
   "et": {
     "title": "Seansi taastamine",
     "errorHandling": "Vigade käsitlemine",
     "none": "Ära tee midagi",
-    "review": "Sõnasta ümber",
+    "review": "Täpsusta ülesannet",
     "unknown": "Tundmatu viga",
     "updates": "Värskendused",
     "notify": "Teavita mind",
@@ -1789,13 +1900,16 @@ const i18n = {
     "inspect_error": "Uuri viga",
     "review_scope": "Kontrolli lubatud ulatust",
     "retryHelp": "Ainult sisseehitatud kordused, kuni 3, teenusepakkuja viivitusega.",
-    "compactHelp": "Üks sisseehitatud tihendus, päringut ei saadeta uuesti."
+    "compactHelp": "Üks sisseehitatud tihendus, päringut ei saadeta uuesti.",
+    "reviewReady": "Vaata tekst üle ja saada see ise.",
+    "reviewWait": "Täpsustus valmis. Oodatakse tühja välja ja jõude seanssi.",
+    "reviewStopped": "Automaatne täpsustamine peatatud. Vaata ülesanne käsitsi üle."
   },
   "fa": {
     "title": "بازیابی نشست",
     "errorHandling": "مدیریت خطاها",
     "none": "هیچ اقدامی نکن",
-    "review": "بازنویسی",
+    "review": "وظیفه را روشن کنید",
     "unknown": "خطای ناشناخته",
     "updates": "به‌روزرسانی‌ها",
     "notify": "به من اطلاع بده",
@@ -1836,13 +1950,16 @@ const i18n = {
     "inspect_error": "خطا را بررسی کنید",
     "review_scope": "دامنه مجاز را بررسی کنید",
     "retryHelp": "فقط تلاش‌های داخلی تا 3 بار با رعایت تأخیر ارائه‌دهنده.",
-    "compactHelp": "یک فشرده‌سازی داخلی، بدون ارسال دوباره درخواست."
+    "compactHelp": "یک فشرده‌سازی داخلی، بدون ارسال دوباره درخواست.",
+    "reviewReady": "متن را بررسی و خودتان ارسال کنید.",
+    "reviewWait": "توضیح آماده است. در انتظار ورودی خالی و نشست بیکار.",
+    "reviewStopped": "توضیح خودکار متوقف شد. وظیفه را دستی بررسی کنید."
   },
   "fo": {
     "title": "Endurheimtan av setu",
     "errorHandling": "Villuhandfaring",
     "none": "Ger einki",
-    "review": "Orða av nýggjum",
+    "review": "Greið frá uppgávuni",
     "unknown": "Ókend villa",
     "updates": "Dagføringar",
     "notify": "Gev mær boð",
@@ -1883,13 +2000,16 @@ const i18n = {
     "inspect_error": "Kanna villuna",
     "review_scope": "Kanna loyvda økið",
     "retryHelp": "Bara innbygdar royndir, í mesta lagi 3, við bíðitíð veitarans.",
-    "compactHelp": "Ein innbygd tjapping, eingin endursending."
+    "compactHelp": "Ein innbygd tjapping, eingin endursending.",
+    "reviewReady": "Kanna tekstin og send hann sjálv/ur.",
+    "reviewWait": "Frágreiðing klár. Bíðar eftir tómum teigi og tøkum setu.",
+    "reviewStopped": "Sjálvvirkandi frágreiðing steðgað. Kanna uppgávuna handliga."
   },
   "hr": {
     "title": "Oporavak sesije",
     "errorHandling": "Obrada pogrešaka",
     "none": "Ne čini ništa",
-    "review": "Preformuliraj",
+    "review": "Pojasni zadatak",
     "unknown": "Nepoznata pogreška",
     "updates": "Ažuriranja",
     "notify": "Obavijesti me",
@@ -1930,13 +2050,16 @@ const i18n = {
     "inspect_error": "Pregledaj pogrešku",
     "review_scope": "Provjeri dopušteni opseg",
     "retryHelp": "Samo ugrađeni pokušaji, do 3, uz odgodu pružatelja.",
-    "compactHelp": "Jedno ugrađeno sažimanje, bez ponovnog slanja."
+    "compactHelp": "Jedno ugrađeno sažimanje, bez ponovnog slanja.",
+    "reviewReady": "Pregledaj tekst i pošalji ga samostalno.",
+    "reviewWait": "Pojašnjenje spremno. Čeka se prazno polje i neaktivna sesija.",
+    "reviewStopped": "Automatsko pojašnjenje zaustavljeno. Pregledaj zadatak ručno."
   },
   "hu": {
     "title": "Munkamenet-helyreállítás",
     "errorHandling": "Hibakezelés",
     "none": "Ne tegyen semmit",
-    "review": "Fogalmazd újra",
+    "review": "Feladat pontosítása",
     "unknown": "Ismeretlen hiba",
     "updates": "Frissítések",
     "notify": "Értesítsen",
@@ -1977,13 +2100,16 @@ const i18n = {
     "inspect_error": "Vizsgálja meg a hibát",
     "review_scope": "Ellenőrizze az engedélyezett hatókört",
     "retryHelp": "Csak beépített próbálkozások, legfeljebb 3, a szolgáltató késleltetésével.",
-    "compactHelp": "Egy beépített tömörítés, nincs újraküldés."
+    "compactHelp": "Egy beépített tömörítés, nincs újraküldés.",
+    "reviewReady": "Ellenőrizze a szöveget, és küldje el saját maga.",
+    "reviewWait": "Pontosítás kész. Üres mezőre és tétlen munkamenetre vár.",
+    "reviewStopped": "Az automatikus pontosítás leállt. Ellenőrizze a feladatot kézzel."
   },
   "hy": {
     "title": "Աշխատաշրջանի վերականգնում",
     "errorHandling": "Սխալների մշակում",
     "none": "Ոչինչ չանել",
-    "review": "Վերաձևակերպել",
+    "review": "Հստակեցնել առաջադրանքը",
     "unknown": "Անհայտ սխալ",
     "updates": "Թարմացումներ",
     "notify": "Տեղեկացնել",
@@ -2024,13 +2150,16 @@ const i18n = {
     "inspect_error": "Ուսումնասիրեք սխալը",
     "review_scope": "Ստուգեք թույլատրված շրջանակը",
     "retryHelp": "Միայն ներկառուցված կրկնափորձեր՝ մինչև 3, մատակարարի ուշացմամբ։",
-    "compactHelp": "Մեկ ներկառուցված սեղմում՝ առանց հարցման կրկնման։"
+    "compactHelp": "Մեկ ներկառուցված սեղմում՝ առանց հարցման կրկնման։",
+    "reviewReady": "Ստուգեք տեքստը և ուղարկեք ինքներդ։",
+    "reviewWait": "Հստակեցումը պատրաստ է։ Սպասում է դատարկ դաշտի և ազատ աշխատաշրջանի։",
+    "reviewStopped": "Ավտոմատ հստակեցումը դադարեցվել է։ Ստուգեք առաջադրանքը ձեռքով։"
   },
   "is": {
     "title": "Endurheimt lotu",
     "errorHandling": "Villumeðhöndlun",
     "none": "Gera ekkert",
-    "review": "Endurorða",
+    "review": "Skýra verkefni",
     "unknown": "Óþekkt villa",
     "updates": "Uppfærslur",
     "notify": "Láta mig vita",
@@ -2071,13 +2200,16 @@ const i18n = {
     "inspect_error": "Skoða villu",
     "review_scope": "Athuga leyfilegt umfang",
     "retryHelp": "Aðeins innbyggðar tilraunir, mest 3, með bið veitanda.",
-    "compactHelp": "Ein innbyggð þjöppun, engin endursending."
+    "compactHelp": "Ein innbyggð þjöppun, engin endursending.",
+    "reviewReady": "Farðu yfir textann og sendu hann sjálf/ur.",
+    "reviewWait": "Skýring tilbúin. Bíður eftir auðum reit og lausri lotu.",
+    "reviewStopped": "Sjálfvirk skýring stöðvuð. Farðu yfir verkefnið handvirkt."
   },
   "ka": {
     "title": "სესიის აღდგენა",
     "errorHandling": "შეცდომების დამუშავება",
     "none": "არაფერი გააკეთო",
-    "review": "ხელახლა ჩამოყალიბება",
+    "review": "ამოცანის დაზუსტება",
     "unknown": "უცნობი შეცდომა",
     "updates": "განახლებები",
     "notify": "შემატყობინე",
@@ -2118,13 +2250,16 @@ const i18n = {
     "inspect_error": "შეისწავლეთ შეცდომა",
     "review_scope": "შეამოწმეთ ნებადართული ფარგლები",
     "retryHelp": "მხოლოდ ჩაშენებული ცდები, მაქსიმუმ 3, პროვაიდერის დაყოვნებით.",
-    "compactHelp": "ერთი ჩაშენებული შეკუმშვა, მოთხოვნის გამეორების გარეშე."
+    "compactHelp": "ერთი ჩაშენებული შეკუმშვა, მოთხოვნის გამეორების გარეშე.",
+    "reviewReady": "შეამოწმეთ ტექსტი და თავად გაგზავნეთ.",
+    "reviewWait": "დაზუსტება მზადაა. ელოდება ცარიელ ველსა და თავისუფალ სესიას.",
+    "reviewStopped": "ავტომატური დაზუსტება შეჩერდა. ამოცანა ხელით შეამოწმეთ."
   },
   "km": {
     "title": "ស្ដារសម័យ",
     "errorHandling": "ការដោះស្រាយកំហុស",
     "none": "កុំធ្វើអ្វី",
-    "review": "សរសេរឡើងវិញ",
+    "review": "បញ្ជាក់ភារកិច្ច",
     "unknown": "កំហុសមិនស្គាល់",
     "updates": "បច្ចុប្បន្នភាព",
     "notify": "ជូនដំណឹងខ្ញុំ",
@@ -2165,13 +2300,16 @@ const i18n = {
     "inspect_error": "ពិនិត្យកំហុស",
     "review_scope": "ពិនិត្យវិសាលភាពដែលអនុញ្ញាត",
     "retryHelp": "ព្យាយាមម្ដងទៀតដែលមានស្រាប់ត្រឹម 3 ដង តាមពេលរង់ចាំអ្នកផ្តល់សេវា។",
-    "compactHelp": "បង្រួមដែលមានស្រាប់ម្ដង មិនផ្ញើសំណើឡើងវិញ។"
+    "compactHelp": "បង្រួមដែលមានស្រាប់ម្ដង មិនផ្ញើសំណើឡើងវិញ។",
+    "reviewReady": "ពិនិត្យអត្ថបទ ហើយផ្ញើដោយខ្លួនឯង។",
+    "reviewWait": "ការបញ្ជាក់រួចរាល់។ រង់ចាំប្រអប់ទទេ និងសម័យទំនេរ។",
+    "reviewStopped": "ការបញ្ជាក់ស្វ័យប្រវត្តិបានឈប់។ ពិនិត្យភារកិច្ចដោយដៃ។"
   },
   "lo": {
     "title": "ການກູ້ຄືນເຊດຊັນ",
     "errorHandling": "ການຈັດການຂໍ້ຜິດພາດ",
     "none": "ບໍ່ເຮັດຫຍັງ",
-    "review": "ຂຽນໃໝ່",
+    "review": "ຊີ້ແຈງວຽກ",
     "unknown": "ຂໍ້ຜິດພາດບໍ່ຮູ້ຈັກ",
     "updates": "ອັບເດດ",
     "notify": "ແຈ້ງເຕືອນ",
@@ -2212,13 +2350,16 @@ const i18n = {
     "inspect_error": "ກວດຂໍ້ຜິດພາດ",
     "review_scope": "ກວດຂອບເຂດທີ່ອະນຸຍາດ",
     "retryHelp": "ລອງໃໝ່ໃນຕົວສູງສຸດ 3 ຄັ້ງ ຕາມເວລາລໍຂອງຜູ້ໃຫ້ບໍລິການ.",
-    "compactHelp": "ຫຍໍ້ໃນຕົວໜຶ່ງຄັ້ງ ບໍ່ສົ່ງຄຳຂໍຄືນ."
+    "compactHelp": "ຫຍໍ້ໃນຕົວໜຶ່ງຄັ້ງ ບໍ່ສົ່ງຄຳຂໍຄືນ.",
+    "reviewReady": "ກວດຂໍ້ຄວາມແລະສົ່ງເອງ.",
+    "reviewWait": "ການຊີ້ແຈງພ້ອມແລ້ວ. ລໍຖ້າຊ່ອງວ່າງແລະເຊດຊັນຫວ່າງ.",
+    "reviewStopped": "ການຊີ້ແຈງອັດຕະໂນມັດຢຸດແລ້ວ. ກວດວຽກດ້ວຍມື."
   },
   "lt": {
     "title": "Seanso atkūrimas",
     "errorHandling": "Klaidų tvarkymas",
     "none": "Nieko nedaryti",
-    "review": "Perfrazuoti",
+    "review": "Patikslinti užduotį",
     "unknown": "Nežinoma klaida",
     "updates": "Naujiniai",
     "notify": "Pranešti man",
@@ -2259,13 +2400,16 @@ const i18n = {
     "inspect_error": "Išnagrinėkite klaidą",
     "review_scope": "Patikrinkite leistiną apimtį",
     "retryHelp": "Tik įtaisytieji bandymai, iki 3, laikantis teikėjo delsos.",
-    "compactHelp": "Vienas įtaisytasis glaudinimas, užklausa nekartojama."
+    "compactHelp": "Vienas įtaisytasis glaudinimas, užklausa nekartojama.",
+    "reviewReady": "Peržiūrėkite tekstą ir išsiųskite patys.",
+    "reviewWait": "Patikslinimas parengtas. Laukiama tuščio lauko ir laisvo seanso.",
+    "reviewStopped": "Automatinis tikslinimas sustabdytas. Peržiūrėkite užduotį rankiniu būdu."
   },
   "lv": {
     "title": "Sesijas atkopšana",
     "errorHandling": "Kļūdu apstrāde",
     "none": "Neko nedarīt",
-    "review": "Pārformulēt",
+    "review": "Precizēt uzdevumu",
     "unknown": "Nezināma kļūda",
     "updates": "Atjauninājumi",
     "notify": "Paziņot man",
@@ -2306,13 +2450,16 @@ const i18n = {
     "inspect_error": "Izpētiet kļūdu",
     "review_scope": "Pārbaudiet atļauto apjomu",
     "retryHelp": "Tikai iebūvētie mēģinājumi, līdz 3, ievērojot sniedzēja aizkavi.",
-    "compactHelp": "Viena iebūvēta saspiešana bez atkārtotas pieprasījuma nosūtīšanas."
+    "compactHelp": "Viena iebūvēta saspiešana bez atkārtotas pieprasījuma nosūtīšanas.",
+    "reviewReady": "Pārskatiet tekstu un nosūtiet to pats.",
+    "reviewWait": "Precizējums gatavs. Gaida tukšu lauku un brīvu sesiju.",
+    "reviewStopped": "Automātiskā precizēšana apturēta. Pārskatiet uzdevumu manuāli."
   },
   "mk": {
     "title": "Обнова на сесијата",
     "errorHandling": "Обработка на грешки",
     "none": "Не прави ништо",
-    "review": "Преформулирај",
+    "review": "Појасни ја задачата",
     "unknown": "Непозната грешка",
     "updates": "Ажурирања",
     "notify": "Извести ме",
@@ -2353,13 +2500,16 @@ const i18n = {
     "inspect_error": "Прегледај ја грешката",
     "review_scope": "Провери го дозволениот опсег",
     "retryHelp": "Само вградени обиди, до 3, со одложување од давателот.",
-    "compactHelp": "Едно вградено скратување, без повторно праќање."
+    "compactHelp": "Едно вградено скратување, без повторно праќање.",
+    "reviewReady": "Прегледај го текстот и испрати го самостојно.",
+    "reviewWait": "Појаснувањето е подготвено. Се чека празно поле и слободна сесија.",
+    "reviewStopped": "Автоматското појаснување е запрено. Прегледај ја задачата рачно."
   },
   "mn": {
     "title": "Сесс сэргээх",
     "errorHandling": "Алдаа боловсруулах",
     "none": "Юу ч хийхгүй",
-    "review": "Дахин найруулах",
+    "review": "Даалгаврыг тодруулах",
     "unknown": "Тодорхойгүй алдаа",
     "updates": "Шинэчлэлтүүд",
     "notify": "Мэдэгдэл авах",
@@ -2400,13 +2550,16 @@ const i18n = {
     "inspect_error": "Алдааг шалгах",
     "review_scope": "Зөвшөөрөгдсөн хүрээг шалгах",
     "retryHelp": "Зөвхөн суурилагдсан оролдлого, 3 хүртэл, үйлчилгээ үзүүлэгчийн хүлээлтээр.",
-    "compactHelp": "Нэг суурилагдсан шахалт, хүсэлтийг дахин илгээхгүй."
+    "compactHelp": "Нэг суурилагдсан шахалт, хүсэлтийг дахин илгээхгүй.",
+    "reviewReady": "Бичвэрийг шалгаж өөрөө илгээнэ үү.",
+    "reviewWait": "Тодруулга бэлэн. Хоосон талбар, сул сесс хүлээж байна.",
+    "reviewStopped": "Автомат тодруулга зогссон. Даалгаврыг гараар шалгана уу."
   },
   "ms": {
     "title": "Pemulihan sesi",
     "errorHandling": "Pengendalian ralat",
     "none": "Jangan buat apa-apa",
-    "review": "Ungkapkan semula",
+    "review": "Jelaskan tugas",
     "unknown": "Ralat tidak diketahui",
     "updates": "Kemas kini",
     "notify": "Maklumkan saya",
@@ -2447,13 +2600,16 @@ const i18n = {
     "inspect_error": "Periksa ralat",
     "review_scope": "Semak skop dibenarkan",
     "retryHelp": "Percubaan terbina dalam sahaja, hingga 3, mengikut kelewatan penyedia.",
-    "compactHelp": "Satu pemadatan terbina dalam, tanpa menghantar semula permintaan."
+    "compactHelp": "Satu pemadatan terbina dalam, tanpa menghantar semula permintaan.",
+    "reviewReady": "Semak teks dan hantar sendiri.",
+    "reviewWait": "Penjelasan sedia. Menunggu input kosong dan sesi melahu.",
+    "reviewStopped": "Penjelasan automatik dihentikan. Semak tugas secara manual."
   },
   "my": {
     "title": "ဆက်ရှင် ပြန်လည်ရယူခြင်း",
     "errorHandling": "အမှားကိုင်တွယ်ခြင်း",
     "none": "ဘာမှမလုပ်ပါ",
-    "review": "ပြန်လည်ရေးသားပါ",
+    "review": "အလုပ်ကို ရှင်းလင်းပါ",
     "unknown": "အမည်မသိ အမှား",
     "updates": "အပ်ဒိတ်များ",
     "notify": "အသိပေးရန်",
@@ -2494,13 +2650,16 @@ const i18n = {
     "inspect_error": "အမှား စစ်ဆေးပါ",
     "review_scope": "ခွင့်ပြုထားသော အတိုင်းအတာ စစ်ဆေးပါ",
     "retryHelp": "မူလပြန်ကြိုးစားမှု 3 ကြိမ်အထိသာ၊ ပေးသူ၏ စောင့်ဆိုင်းချိန်အတိုင်း။",
-    "compactHelp": "မူလချုံ့မှု တစ်ကြိမ်၊ တောင်းဆိုမှု ထပ်မပို့ပါ။"
+    "compactHelp": "မူလချုံ့မှု တစ်ကြိမ်၊ တောင်းဆိုမှု ထပ်မပို့ပါ။",
+    "reviewReady": "စာသားကို စစ်ဆေးပြီး ကိုယ်တိုင်ပို့ပါ။",
+    "reviewWait": "ရှင်းလင်းချက် အသင့်ဖြစ်ပြီ။ အလွတ်အကွက်နှင့် အားလပ်သည့်ဆက်ရှင်ကို စောင့်နေသည်။",
+    "reviewStopped": "အလိုအလျောက် ရှင်းလင်းမှု ရပ်သွားသည်။ အလုပ်ကို ကိုယ်တိုင်စစ်ဆေးပါ။"
   },
   "ne": {
     "title": "सत्र पुनर्प्राप्ति",
     "errorHandling": "त्रुटि व्यवस्थापन",
     "none": "केही नगर्नुहोस्",
-    "review": "पुनर्लेखन गर्नुहोस्",
+    "review": "कार्य स्पष्ट पार्नुहोस्",
     "unknown": "अज्ञात त्रुटि",
     "updates": "अद्यावधिकहरू",
     "notify": "मलाई सूचित गर्नुहोस्",
@@ -2541,13 +2700,16 @@ const i18n = {
     "inspect_error": "त्रुटि हेर्नुहोस्",
     "review_scope": "अनुमत दायरा जाँच्नुहोस्",
     "retryHelp": "अन्तर्निर्मित प्रयास मात्र, बढीमा 3, प्रदायकको ढिलाइअनुसार।",
-    "compactHelp": "एक अन्तर्निर्मित सङ्कुचन, अनुरोध पुनः पठाइँदैन।"
+    "compactHelp": "एक अन्तर्निर्मित सङ्कुचन, अनुरोध पुनः पठाइँदैन।",
+    "reviewReady": "पाठ समीक्षा गरी आफैं पठाउनुहोस्।",
+    "reviewWait": "स्पष्टीकरण तयार छ। खाली क्षेत्र र निष्क्रिय सत्रको प्रतीक्षा छ।",
+    "reviewStopped": "स्वचालित स्पष्टीकरण रोकियो। कार्य आफैं समीक्षा गर्नुहोस्।"
   },
   "ro": {
     "title": "Recuperarea sesiunii",
     "errorHandling": "Gestionarea erorilor",
     "none": "Nu face nimic",
-    "review": "Reformulează",
+    "review": "Clarifică sarcina",
     "unknown": "Eroare necunoscută",
     "updates": "Actualizări",
     "notify": "Notifică-mă",
@@ -2588,13 +2750,16 @@ const i18n = {
     "inspect_error": "Examinează eroarea",
     "review_scope": "Verifică domeniul permis",
     "retryHelp": "Doar încercări native, până la 3, respectând întârzierea furnizorului.",
-    "compactHelp": "O comprimare nativă, fără retrimiterea cererii."
+    "compactHelp": "O comprimare nativă, fără retrimiterea cererii.",
+    "reviewReady": "Verifică textul și trimite-l personal.",
+    "reviewWait": "Clarificare pregătită. Se așteaptă un câmp gol și o sesiune inactivă.",
+    "reviewStopped": "Clarificarea automată s-a oprit. Verifică sarcina manual."
   },
   "si": {
     "title": "සැසි ප්‍රතිසාධනය",
     "errorHandling": "දෝෂ කළමනාකරණය",
     "none": "කිසිවක් නොකරන්න",
-    "review": "නැවත ලියන්න",
+    "review": "කාර්යය පැහැදිලි කරන්න",
     "unknown": "නොදන්නා දෝෂය",
     "updates": "යාවත්කාලීන",
     "notify": "මට දැනුම් දෙන්න",
@@ -2635,13 +2800,16 @@ const i18n = {
     "inspect_error": "දෝෂය පරීක්ෂා කරන්න",
     "review_scope": "අවසරලත් විෂය පථය පරීක්ෂා කරන්න",
     "retryHelp": "අභ්‍යන්තර උත්සාහ 3 දක්වා පමණි, සපයන්නාගේ ප්‍රමාදයට අනුව.",
-    "compactHelp": "එක් අභ්‍යන්තර සංකෝචනයක්, ඉල්ලීම නැවත නොයවයි."
+    "compactHelp": "එක් අභ්‍යන්තර සංකෝචනයක්, ඉල්ලීම නැවත නොයවයි.",
+    "reviewReady": "පෙළ සමාලෝචනය කර ඔබම යවන්න.",
+    "reviewWait": "පැහැදිලි කිරීම සූදානම්. හිස් ක්ෂේත්‍රයක් සහ නිදහස් සැසියක් බලා සිටී.",
+    "reviewStopped": "ස්වයංක්‍රීය පැහැදිලි කිරීම නැවතී ඇත. කාර්යය අතින් සමාලෝචනය කරන්න."
   },
   "sk": {
     "title": "Obnovenie relácie",
     "errorHandling": "Spracovanie chýb",
     "none": "Nerobiť nič",
-    "review": "Preformulovať",
+    "review": "Spresniť úlohu",
     "unknown": "Neznáma chyba",
     "updates": "Aktualizácie",
     "notify": "Upozorniť ma",
@@ -2682,13 +2850,16 @@ const i18n = {
     "inspect_error": "Preskúmajte chybu",
     "review_scope": "Overte povolený rozsah",
     "retryHelp": "Len vstavané pokusy, najviac 3, s oneskorením poskytovateľa.",
-    "compactHelp": "Jedna vstavaná kompresia, bez opätovného odoslania."
+    "compactHelp": "Jedna vstavaná kompresia, bez opätovného odoslania.",
+    "reviewReady": "Skontrolujte text a odošlite ho sami.",
+    "reviewWait": "Spresnenie pripravené. Čaká na prázdne pole a nečinnú reláciu.",
+    "reviewStopped": "Automatické spresnenie zastavené. Skontrolujte úlohu ručne."
   },
   "sl": {
     "title": "Obnovitev seje",
     "errorHandling": "Obravnava napak",
     "none": "Ne naredi ničesar",
-    "review": "Preoblikuj",
+    "review": "Pojasni nalogo",
     "unknown": "Neznana napaka",
     "updates": "Posodobitve",
     "notify": "Obvesti me",
@@ -2729,13 +2900,16 @@ const i18n = {
     "inspect_error": "Preglej napako",
     "review_scope": "Preveri dovoljeni obseg",
     "retryHelp": "Samo vgrajeni poskusi, do 3, z zamikom ponudnika.",
-    "compactHelp": "Eno vgrajeno stiskanje, brez ponovnega pošiljanja."
+    "compactHelp": "Eno vgrajeno stiskanje, brez ponovnega pošiljanja.",
+    "reviewReady": "Preglej besedilo in ga pošlji sam.",
+    "reviewWait": "Pojasnilo pripravljeno. Čaka na prazno polje in nedejavno sejo.",
+    "reviewStopped": "Samodejno pojasnjevanje ustavljeno. Ročno preglej nalogo."
   },
   "sq": {
     "title": "Rikuperimi i sesionit",
     "errorHandling": "Trajtimi i gabimeve",
     "none": "Mos bëj asgjë",
-    "review": "Riformulo",
+    "review": "Sqaro detyrën",
     "unknown": "Gabim i panjohur",
     "updates": "Përditësime",
     "notify": "Më njofto",
@@ -2776,13 +2950,16 @@ const i18n = {
     "inspect_error": "Shqyrto gabimin",
     "review_scope": "Kontrollo fushën e lejuar",
     "retryHelp": "Vetëm riprovime të integruara, deri në 3, me vonesën e ofruesit.",
-    "compactHelp": "Një kompaktim i integruar, pa ridërgim kërkese."
+    "compactHelp": "Një kompaktim i integruar, pa ridërgim kërkese.",
+    "reviewReady": "Shqyrto tekstin dhe dërgoje vetë.",
+    "reviewWait": "Sqarimi gati. Në pritje të fushës bosh dhe sesionit joaktiv.",
+    "reviewStopped": "Sqarimi automatik u ndal. Shqyrto detyrën manualisht."
   },
   "sr": {
     "title": "Опоравак сесије",
     "errorHandling": "Обрада грешака",
     "none": "Не ради ништа",
-    "review": "Преформулиши",
+    "review": "Појасни задатак",
     "unknown": "Непозната грешка",
     "updates": "Ажурирања",
     "notify": "Обавести ме",
@@ -2823,13 +3000,16 @@ const i18n = {
     "inspect_error": "Прегледај грешку",
     "review_scope": "Провери дозвољени опсег",
     "retryHelp": "Само уграђени покушаји, до 3, уз одлагање добављача.",
-    "compactHelp": "Једно уграђено сажимање, без поновног слања."
+    "compactHelp": "Једно уграђено сажимање, без поновног слања.",
+    "reviewReady": "Прегледај текст и пошаљи га самостално.",
+    "reviewWait": "Појашњење спремно. Чека се празно поље и неактивна сесија.",
+    "reviewStopped": "Аутоматско појашњавање је заустављено. Прегледај задатак ручно."
   },
   "tg": {
     "title": "Барқарорсозии ҷаласа",
     "errorHandling": "Коркарди хатоҳо",
     "none": "Ҳеҷ кор накунед",
-    "review": "Аз нав баён кунед",
+    "review": "Вазифаро равшан кунед",
     "unknown": "Хатои номаълум",
     "updates": "Навсозиҳо",
     "notify": "Ба ман хабар диҳед",
@@ -2870,13 +3050,16 @@ const i18n = {
     "inspect_error": "Хаторо омӯзед",
     "review_scope": "Доираи иҷозатшударо санҷед",
     "retryHelp": "Танҳо кӯшишҳои дохилӣ то 3 бор бо таъхири таъминкунанда.",
-    "compactHelp": "Як фишурдани дохилӣ, бе фиристодани такрорӣ."
+    "compactHelp": "Як фишурдани дохилӣ, бе фиристодани такрорӣ.",
+    "reviewReady": "Матнро санҷед ва худ фиристед.",
+    "reviewWait": "Шарҳ омода аст. Майдони холӣ ва ҷаласаи озодро интизор аст.",
+    "reviewStopped": "Шарҳи худкор қатъ шуд. Вазифаро дастӣ санҷед."
   },
   "tk": {
     "title": "Sessiýany dikeltmek",
     "errorHandling": "Ýalňyşlary dolandyrmak",
     "none": "Hiç zat etme",
-    "review": "Gaýtadan aňlat",
+    "review": "Ýumşy anykla",
     "unknown": "Näbelli ýalňyş",
     "updates": "Täzelenmeler",
     "notify": "Maňa habar ber",
@@ -2917,13 +3100,16 @@ const i18n = {
     "inspect_error": "Ýalňyşy barla",
     "review_scope": "Rugsat berlen çägi barla",
     "retryHelp": "Diňe içerki synanyşyklar, 3-e çenli, üpjün edijiniň garaşyşyna görä.",
-    "compactHelp": "Bir içerki gysyş, haýyş gaýtadan iberilmeýär."
+    "compactHelp": "Bir içerki gysyş, haýyş gaýtadan iberilmeýär.",
+    "reviewReady": "Teksti barla we özüň iber.",
+    "reviewWait": "Anyklama taýýar. Boş meýdana we boş sessiýa garaşýar.",
+    "reviewStopped": "Awtomatik anyklama saklandy. Ýumşy el bilen barla."
   },
   "uz": {
     "title": "Seansni tiklash",
     "errorHandling": "Xatolarni boshqarish",
     "none": "Hech narsa qilmang",
-    "review": "Qayta ifodalash",
+    "review": "Vazifani aniqlashtirish",
     "unknown": "Noma’lum xato",
     "updates": "Yangilanishlar",
     "notify": "Menga xabar ber",
@@ -2964,6 +3150,9 @@ const i18n = {
     "inspect_error": "Xatoni tekshiring",
     "review_scope": "Ruxsat etilgan doirani tekshiring",
     "retryHelp": "Faqat ichki urinishlar, 3 tagacha, provayder kutish vaqtiga rioya qilinadi.",
-    "compactHelp": "Bir ichki siqish, so‘rov qayta yuborilmaydi."
+    "compactHelp": "Bir ichki siqish, so‘rov qayta yuborilmaydi.",
+    "reviewReady": "Matnni ko‘rib chiqing va o‘zingiz yuboring.",
+    "reviewWait": "Aniqlik kiritildi. Bo‘sh maydon va bo‘sh seans kutilmoqda.",
+    "reviewStopped": "Avtomatik aniqlashtirish to‘xtatildi. Vazifani qo‘lda tekshiring."
   }
 };
