@@ -26,7 +26,7 @@ export function settingsStore(root=configRoot()) {
 function logger(enabled = true) {
   const unique = deduper();
   return (failure) => {
-    if (!enabled || !unique(failure.sessionID + ':' + (failure.issue??failure.kind) + ':' + (failure.action??'') + ':' + (failure.event??'') + ':' + (failure.attempt??''))) return;
+    if (!enabled || !unique(failure.sessionID + ':' + (failure.issue??failure.kind) + ':' + failure.kind + ':' + (failure.action??'') + ':' + (failure.event??'') + ':' + (failure.attempt??''))) return;
     try {
       const dir = join(configRoot(), 'session-recovery');
       mkdirSync(dir, { recursive: true });
@@ -79,6 +79,7 @@ function draftManager(ctx,controller,record,store){
       const data=event.data??event.properties??{};
       const entry=states.get(data.sessionID??data.sessionId??failure?.sessionID);
       if(!entry)return;
+      if(event.type==='session.deleted'){states.delete(data.sessionID??data.sessionId);return;}
       if(event.type==='session.execution.started'){
         entry.started=true;
         entry.failureReady=false;
@@ -113,7 +114,7 @@ function draftManager(ctx,controller,record,store){
     },
     read({sessionID}){
       const value=pending(sessionID);
-      return value?snapshot(value):blankReview();
+      return value?{...snapshot(value),text:''}:blankReview();
     },
     claim({sessionID,token}){
       const value=pending(sessionID);
@@ -131,7 +132,7 @@ function draftManager(ctx,controller,record,store){
     async review(failure){
       if(!ready||!['cyber','policy'].includes(failure.issue)||controller.signal.aborted||store.safe().actions[failure.issue]!=='review')return;
       const id=failure.sessionID,entry=states.get(id);
-      if(!entry?.messageID||!entry.failureReady||active.has(id))return;
+      if(!entry?.messageID||!entry.failureReady)return;
       entry.failureReady=false;
       const messageID=entry.messageID;
       // Repeated durable events and repeated refusals cannot create another generation.
@@ -139,9 +140,10 @@ function draftManager(ctx,controller,record,store){
       entry.failureMessage=messageID;
       const report=(kind)=>record({sessionID:id,kind,issue:failure.issue,action:'review',event:'clarification.review'});
       if(entry.reviewUsed){publish(entry,failure.issue,'stopped');report('review-stopped');return;}
+      if(active.has(id))return;
       entry.reviewUsed=true;active.add(id);
       publish(entry,failure.issue,'working');
-      const current=()=>!controller.signal.aborted&&entry.messageID===messageID&&store.safe().actions[failure.issue]==='review';
+      const current=()=>!controller.signal.aborted&&entry.messageID===messageID&&!entry.started&&entry.failureMessage===messageID&&store.safe().actions[failure.issue]==='review';
       try{
         report('review-started');
         const result=await ctx.session.generate({sessionID:id,prompt:REVIEW_PROMPT},{signal:controller.signal});

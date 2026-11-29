@@ -51,12 +51,12 @@ exports.default=Plugin.define({
     }
     const sameVisit=session=>{
       const current=ctx.sessions?.current?.();
-      return !!current&&current.key===session.key&&current.id===session.id&&current.visit===session.visit&&current.server?.id==='sidecar'&&!current.pending;
+      return !!session.visit&&!!current&&current.key===session.key&&current.id===session.id&&current.visit===session.visit&&current.server?.id==='sidecar'&&!current.pending;
     };
     async function pollReview(){
       if(!reviewAlive||reviewPolling)return;
       const session=ctx.sessions?.current?.();
-      if(!session||session.server?.id!=='sidecar'||session.pending||!session.id)return;
+      if(!session?.visit||session.server?.id!=='sidecar'||session.pending||!session.id)return;
       reviewPolling=true;
       let lease,shown=false,rpc;
       try{
@@ -69,10 +69,10 @@ exports.default=Plugin.define({
           return;
         }
         lease=await rpc.reviewClaim({sessionID:session.id,token:pending.token});
-        if(!lease?.lease||!reviewAlive||!sameVisit(session))return;
+        if(!lease?.lease||lease.token!==pending.token||!reviewAlive||!sameVisit(session))return;
         if(lease.status==='task'){
           const composer=availableComposer(ctx,session);
-          if(!composer){notice(lease.token,t('reviewWait'));return;}
+          if(!composer||typeof lease.text!=='string'||!lease.text.trim()||lease.text.length>16000){notice(lease.token,t('reviewWait'));return;}
           // Insert, never replace an existing draft or send a message.
           composer.insert(lease.text);
           shown=true;

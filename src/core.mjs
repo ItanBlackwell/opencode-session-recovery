@@ -148,7 +148,7 @@ export function parseReview(text){
 export function availableComposer(ctx,session){
   try{
     const current=ctx.sessions?.current?.();
-    if(!current||current.id!==session.id||current.key!==session.key||current.visit!==session.visit||current.server?.id!=='sidecar'||current.pending)return null;
+    if(!session?.visit||!current||current.id!==session.id||current.key!==session.key||current.visit!==session.visit||current.server?.id!=='sidecar'||current.pending)return null;
     const composer=ctx.screen?.current?.()?.composer;
     if(!composer||composer.delivery?.()!=='send'||composer.quotable?.()!==true||typeof composer.insert!=='function'||composer.text?.()!=='')return null;
     return composer;

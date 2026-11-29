@@ -6,7 +6,7 @@ import {readFileSync,mkdtempSync,rmSync,writeFileSync,mkdirSync,existsSync} from
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runInNewContext} from 'node:vm';
-import {classify,parseFailure,issueOf,choices,issueKeys,defaults,normalizeSettings,migrateSettings,settingsSchema,deduper,nativeRetryDecision,recommendations} from '../src/core.mjs';
+import {classify,parseFailure,issueOf,choices,issueKeys,defaults,normalizeSettings,migrateSettings,settingsSchema,deduper,nativeRetryDecision,recommendations,parseReview,availableComposer} from '../src/core.mjs';
 import plugin,{settingsStore} from '../dist/server.mjs';
 
 test('all categories default to no action',()=>{
@@ -114,7 +114,7 @@ test('all 63 locale rows contain the same nonempty strings',()=>{
   assert.equal(locales.length,63);assert.equal(new Set(locales).size,63);
   const keys=Object.keys(i18n.en).sort();
   for(const id of locales){assert.deepEqual(Object.keys(i18n[id]).sort(),keys);for(const key of keys)assert.ok(i18n[id][key].trim());}
-  assert.equal(i18n.en.current,'Up to date');assert.equal(i18n.ru.none,'Ничего');assert.equal(i18n.ru.review,'Переформулировать');for(const id of locales)for(const issue of issueKeys){assert.ok(i18n[id][issue]);assert.ok(i18n[id][recommendations[issue]]);for(const choice of choices[issue])assert.ok(i18n[id][choice]);}
+  assert.equal(i18n.en.current,'Up to date');assert.equal(i18n.ru.none,'Ничего');assert.equal(i18n.ru.review,'Уточнить задачу');for(const id of locales)for(const issue of issueKeys){assert.ok(i18n[id][issue]);assert.ok(i18n[id][recommendations[issue]]);for(const choice of choices[issue])assert.ok(i18n[id][choice]);}
 });
 test('updater accepts only newer stable versions and repository-owned release assets',()=>{
   const code=readFileSync(new URL('../src/updater.cjs',import.meta.url),'utf8').replace('return createUpdater(current);','return {selectRelease,newer};');
@@ -130,4 +130,24 @@ test('checked-in bundles match sources',()=>{
   const p=JSON.parse(read('package.json'));
   assert.equal(read('dist/server.mjs'),c+'\n'+read('src/server.mjs').replace(/^import .*from '\.\/core\.mjs';\n/m,''));
   assert.equal(read('dist/gui-experimental.cjs'),[c,read('src/i18n.cjs'),read('src/updater.cjs'),read('src/gui-body.cjs').replace('__METADATA__',()=>JSON.stringify({version:p.version,copyright:p.copyright}))].join('\n'));
+});
+
+test('review output is a bounded strict data object, not a command',()=>{
+  assert.deepEqual(parseReview('{"kind":"task","text":"  Review the API docs.  "}'),{status:'task',text:'Review the API docs.'});
+  assert.deepEqual(parseReview('{"kind":"questions","text":"Which repository?"}'),{status:'questions',text:'Which repository?'});
+  assert.deepEqual(parseReview('{"kind":"unavailable","text":"No safe task."}'),{status:'unavailable',text:'No safe task.'});
+  for(const invalid of [null,'plain text','{}','[]','{"kind":"send","text":"x"}','{"kind":"task","text":" "}','{"kind":"task","text":"x","send":true}',JSON.stringify({kind:'task',text:'x'.repeat(16001)})])assert.equal(parseReview(invalid),null);
+});
+test('composer must be the same idle sidecar visit with empty input and no shell mode',()=>{
+  const session={id:'s',key:'sidecar\\ns',visit:{},server:{id:'sidecar'},pending:false};
+  let current=session, text='', delivery='send', quotable=true;
+  const composer={text:()=>text,delivery:()=>delivery,quotable:()=>quotable,insert(){}};
+  const ctx={sessions:{current:()=>current},screen:{current:()=>({composer})}};
+  assert.equal(availableComposer(ctx,session),composer);
+  text='existing user text';assert.equal(availableComposer(ctx,session),null);text='';
+  delivery='queue';assert.equal(availableComposer(ctx,session),null);delivery='send';
+  quotable=false;assert.equal(availableComposer(ctx,session),null);quotable=true;
+  current={...session,visit:{}};assert.equal(availableComposer(ctx,session),null);
+  current={...session,server:{id:'remote'}};assert.equal(availableComposer(ctx,session),null);
+  current={...session,pending:true};assert.equal(availableComposer(ctx,session),null);
 });
