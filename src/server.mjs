@@ -2,12 +2,27 @@
 // SPDX-License-Identifier: MPL-2.0
 // This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file, see https://mozilla.org/MPL/2.0/.
-import { appendFileSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, renameSync, statSync, writeFileSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { ID, parseFailure, retryDecision, deduper, isCyberPolicyEvent } from './core.mjs';
+import { ID, parseFailure, configuredRetry, deduper, isCyberPolicyEvent, defaults, normalizeSettings, settingsSchema } from './core.mjs';
 const configRoot = () => process.env.OPENCODE_CONFIG_DIR || join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'opencode');
+export function settingsStore(root=configRoot()) {
+  const dir=join(root,'session-recovery'), file=join(dir,'settings-v2.json');
+  return {
+    read() { try{return normalizeSettings(JSON.parse(readFileSync(file,'utf8')));}catch(e){if(e.code==='ENOENT')return defaults();throw e;} },
+    safe() { try{return this.read();}catch{return defaults();} },
+    write(input) {
+      const value=normalizeSettings(input);
+      mkdirSync(dir,{recursive:true,mode:0o700});
+      const temp=file+'.'+randomUUID()+'.tmp';
+      try{writeFileSync(temp,JSON.stringify(value,null,2)+'\n',{flag:'wx',mode:0o600});renameSync(temp,file);}
+      finally{try{unlinkSync(temp);}catch{}}
+      return value;
+    }
+  };
+}
 function logger(enabled = true) {
   const unique = deduper();
   return (failure) => {
@@ -30,7 +45,7 @@ function saveDraft(sessionID, text) {
   const file = join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${key}-${randomUUID().slice(0,8)}.txt`);
   writeFileSync(file, `Session: ${sessionID}\nReview only. Not submitted or approved.\n\n${text}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
 }
-function draftManager(ctx, controller, record, options) {
+function draftManager(ctx, controller, record, store) {
   const states = new Map();
   const active = new Set();
   let ready = false;
@@ -55,10 +70,10 @@ function draftManager(ctx, controller, record, options) {
       if (active.has(event.sessionID)) for (const key of Object.keys(event.tools ?? {})) delete event.tools[key];
     },
     async review(failure) {
-      if (!ready || controller.signal.aborted || options.clarificationDraft === false) return;
+      if (!ready || controller.signal.aborted || store.safe().actions.cyber !== 'review') return;
       const id = failure.sessionID;
-      const entry = state(id);
-      if (!entry || entry.used || active.has(id)) return;
+      const entry = states.get(id);
+      if (!entry?.messageID || entry.used || active.has(id)) return;
       // Claim before awaiting; only a newly admitted user message resets the claim.
       entry.used = true;
       const messageID = entry.messageID;
@@ -67,7 +82,7 @@ function draftManager(ctx, controller, record, options) {
       try {
         report('draft-started');
         const result = await ctx.session.generate({ sessionID: id, prompt: REVIEW_PROMPT }, { signal: controller.signal });
-        if (controller.signal.aborted || entry.messageID !== messageID) return;
+        if (controller.signal.aborted || entry.messageID !== messageID || store.safe().actions.cyber !== 'review') return;
         if (typeof result?.text !== 'string' || !result.text.trim()) { report('draft-unavailable'); return; }
         saveDraft(id, result.text.slice(0, 16000));
         report('draft-ready');
@@ -79,50 +94,63 @@ function draftManager(ctx, controller, record, options) {
 export default {
   id: ID,
   async setup(ctx) {
-    const options = ctx.options ?? {};
-    if (options.enabled === false) return;
-    const record = logger(options.log !== false);
-    const controller = new AbortController();
-    const limit = Number.isInteger(options.maxNativeRetries) && options.maxNativeRetries >= 1 && options.maxNativeRetries <= 10 ? options.maxNativeRetries : 3;
-    let registration;
+    if(ctx.options?.enabled===false)return;
+    const store=settingsStore(), record=logger(ctx.options?.log!==false);
+    const controller=new AbortController(), registrations=[];
+    let retryReady=false;
+    const drafts=draftManager(ctx,controller,record,store);
     try {
-      registration = await ctx.session.hook('retry', event => {
-        event.decision = retryDecision(event, limit);
-      });
-    } catch { /* older SDK: observer mode */ }
-    const drafts = draftManager(ctx, controller, record, options);
-    const registrations = [];
-    if (registration && options.clarificationDraft !== false && typeof ctx.session?.generate === 'function') {
-      try {
-        registrations.push(await ctx.session.hook('prompt', drafts.admission));
-        registrations.push(await ctx.session.hook('generate', drafts.restrict));
+      registrations.push(await ctx.session.hook('retry',event=>{
+        event.decision=configuredRetry(event,store.safe());
+      }));
+      retryReady=true;
+    } catch {}
+    if(retryReady&&typeof ctx.session?.generate==='function'){
+      try{
+        registrations.push(await ctx.session.hook('prompt',drafts.admission));
+        registrations.push(await ctx.session.hook('generate',drafts.restrict));
         drafts.enable();
-      } catch { /* fail closed if the host cannot register review-only hooks */ }
+      }catch{}
     }
-    if (ctx.event?.subscribe) void (async () => {
-      try {
-        for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
-          const failure = parseFailure(event);
-          if (failure) {
-            record(failure);
-            if (isCyberPolicyEvent(event)) void drafts.review(failure);
+    if(ctx.rpc?.register){
+      try{
+        const {Rpc}=await import('@opencode/plugin/rpc');
+        const definition=settingsSchema(Rpc);
+        const handle=(method,fn)=>async(input,context)=>{
+          try{return fn(input);}catch(error){
+            if(context?.error)return context.error('operation_failed','Session Recovery settings error',{method});
+            throw error;
           }
+        };
+        registrations.push(await ctx.rpc.register(definition,{settings:handle('settings',()=>store.read()),save:handle('save',value=>store.write(value))}));
+      }catch(error){console.warn('[session-recovery] settings RPC unavailable:',error?.message);}
+    }
+    if(ctx.event?.subscribe)void(async()=>{
+      try{
+        for await(const event of ctx.event.subscribe({signal:controller.signal})){
+          const failure=parseFailure(event);
+          if(!failure)continue;
+          const action=store.safe().actions[failure.issue];
+          if(action==='none')continue;
+          record({...failure,action});
+          if(action==='review'&&isCyberPolicyEvent(event))void drafts.review(failure);
         }
-      } catch { /* host shutdown or unavailable stream */ }
+      }catch{}
     })();
-    return async () => { controller.abort(); await Promise.allSettled([registration, ...registrations].filter(Boolean).map(r => Promise.resolve().then(() => r.dispose?.()))); };
+    return async()=>{controller.abort();await Promise.allSettled(registrations.filter(Boolean).map(r=>Promise.resolve().then(()=>r.dispose?.())));};
   },
-  async server({ client } = {}, options = {}) {
-    if (options.enabled === false) return {};
-    const record = logger(options.log !== false);
-    const unique = deduper();
-    return { event: async ({ event }) => {
-      const failure = parseFailure(event);
-      if (!failure) return;
-      record(failure);
-      if (failure.kind === 'policy' && unique(failure.sessionID + ':policy')) {
-        try { await client?.tui?.showToast?.({ body: { title: 'Session Recovery', message: 'Provider policy blocked this request. Review the original request and clarify the legitimate scope manually. No automatic resubmission.', variant: 'warning', duration: 8000 } }); } catch {}
+  async server({client}={},options={}){
+    if(options.enabled===false)return {};
+    const store=settingsStore(), record=logger(options.log!==false), unique=deduper();
+    return {event:async({event})=>{
+      const failure=parseFailure(event);
+      if(!failure)return;
+      const action=store.safe().actions[failure.issue];
+      if(action==='none')return;
+      record({...failure,action});
+      if(['notify','stop','limit','review'].includes(action)&&unique(failure.sessionID+':'+failure.issue)){
+        try{await client?.tui?.showToast?.({body:{title:'Session Recovery',message:failure.issue+' · '+action+' (V1: diagnostic only)',variant:'warning',duration:8000}});}catch{}
       }
-    } };
-  },
+    }};
+  }
 };

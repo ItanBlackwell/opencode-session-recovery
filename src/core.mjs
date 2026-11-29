@@ -28,7 +28,7 @@ export function parseFailure(event) {
   const sessionID = data.sessionID ?? data.sessionId ?? data.info?.sessionID;
   if (typeof sessionID !== 'string' || !sessionID || sessionID.length > 256) return null;
   const error = data.error ?? data.failure ?? data.reason ?? data.info?.error;
-  return { sessionID, kind: classify(error), event: event.type };
+  return { sessionID, kind: classify(error), issue: issueOf(error), event: event.type };
 }
 export function isCyberPolicyEvent(event) {
   if (event?.type !== 'session.execution.failed') return false;
@@ -52,10 +52,44 @@ export function deduper(windowMs = 15000, max = 512) {
     return true;
   };
 }
-export const guidance = Object.freeze({
-  policy: ['Request blocked by provider policy', 'Review the original request in its existing session. If it was a false positive, clarify the legitimate objective and actual authorized scope in your own words. Remove any genuinely unsafe action; do not conceal it. For authorized security work requiring different safeguards, use the provider’s official access process. On V2, Session Recovery can request a clarification draft in the existing context after a terminal cyber_policy error. Check the session-recovery/drafts folder in the global OpenCode configuration directory. No task is automatically resubmitted.'],
-  account: ['Account or access error', 'Check authentication, account permissions or quota. No request has been replayed.'],
-  'rate-limit': ['Provider rate limit', 'OpenCode may retry according to its native retry schedule. Check limits before manually continuing.'],
-  transient: ['Temporary provider failure', 'OpenCode manages native retries. Review completed edits and tool actions before manually continuing a stopped session.'],
-  unknown: ['Session stopped', 'Review the original error in the session and inspect completed work before continuing.'],
-});
+export const issueKeys = ['cyber','policy','network','server','rate','auth','quota','unknown'];
+export const choices = Object.freeze(Object.fromEntries(issueKeys.map(key=>[key,Object.freeze([
+  'none','log','notify',
+  ...(key==='unknown'?[]:['stop']),
+  ...(['network','server','rate'].includes(key)?['limit']:[]),
+  ...(key==='cyber'?['review']:[])
+])])));
+export function issueOf(error) {
+  const kind = classify(error), value = errorFields(error).join(' ').toLowerCase();
+  if(kind==='policy') return /\bcyber_policy\b|possible cybersecurity risk/.test(value)?'cyber':'policy';
+  if(kind==='account') return /\b(?:insufficient_quota|quota_exceeded|billing_hard_limit)\b/.test(value)?'quota':'auth';
+  if(kind==='rate-limit') return 'rate';
+  if(kind==='transient') return /\b(?:econnreset|etimedout|eai_again|socket hang up|network error|connection reset)\b/.test(value)?'network':'server';
+  return 'unknown';
+}
+export function defaults() { return { actions:Object.fromEntries(issueKeys.map(k=>[k,'none'])), maxNativeRetries:3 }; }
+export function normalizeSettings(value) {
+  if(!value || typeof value!=='object' || !value.actions || typeof value.actions!=='object') throw new Error('Invalid settings');
+  const result=defaults();
+  for(const key of issueKeys) {
+    const action=value.actions[key];
+    if(!choices[key].includes(action)) throw new Error('Invalid action: '+key);
+    result.actions[key]=action;
+  }
+  if(!Number.isInteger(value.maxNativeRetries)||value.maxNativeRetries<1||value.maxNativeRetries>10) throw new Error('Invalid retry limit');
+  result.maxNativeRetries=value.maxNativeRetries;
+  return result;
+}
+export function configuredRetry(event,settings) {
+  const action=settings.actions[issueOf(event.error)];
+  if(action==='stop'||action==='review') return {retry:false};
+  if(action==='limit'&&event.decision?.retry===true&&Number.isFinite(event.attempt)&&event.attempt>=settings.maxNativeRetries) return {retry:false};
+  return event.decision;
+}
+export function settingsSchema(Rpc) {
+  const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
+  const config=object({actions:object(Object.fromEntries(issueKeys.map(key=>[key,{type:'string',enum:[...choices[key]]}]))),maxNativeRetries:{type:'integer',minimum:1,maximum:10}});
+  const error=object({method:{type:'string'}});
+  const method=(input,output)=>({input,output,errors:{operation_failed:error}});
+  return Rpc.define({id:'session-recovery',methods:{settings:method(object({}),config),save:method(config,config)},events:{}});
+}
