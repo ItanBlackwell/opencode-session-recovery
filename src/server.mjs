@@ -6,7 +6,7 @@ import { appendFileSync, mkdirSync, renameSync, statSync, writeFileSync, readFil
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { ID, parseFailure, deduper, defaults, normalizeSettings, migrateSettings, settingsSchema } from './core.mjs';
+import { ID, parseFailure, deduper, defaults, normalizeSettings, migrateSettings, settingsSchema, recommendations, nativeRetryDecision } from './core.mjs';
 const configRoot = () => process.env.OPENCODE_CONFIG_DIR || join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'opencode');
 export function settingsStore(root=configRoot()) {
   const dir=join(root,'session-recovery'), file=join(dir,'settings-v2.json');
@@ -26,7 +26,7 @@ export function settingsStore(root=configRoot()) {
 function logger(enabled = true) {
   const unique = deduper();
   return (failure) => {
-    if (!enabled || !unique(failure.sessionID + ':' + (failure.issue??failure.kind))) return;
+    if (!enabled || !unique(failure.sessionID + ':' + (failure.issue??failure.kind) + ':' + (failure.action??'') + ':' + (failure.event??'') + ':' + (failure.attempt??''))) return;
     try {
       const dir = join(configRoot(), 'session-recovery');
       mkdirSync(dir, { recursive: true });
@@ -53,7 +53,7 @@ function draftManager(ctx, controller, record, store) {
   function state(id) {
     if (!states.has(id)) {
       if (states.size >= maxSessions) return;
-      states.set(id, { messageID: undefined, used: false });
+      states.set(id, { messageID: undefined, used: false, compacted: false, nativeCompaction: false, started: false, unsafe: false });
     }
     return states.get(id);
   }
@@ -63,14 +63,39 @@ function draftManager(ctx, controller, record, store) {
       if (typeof event.sessionID !== 'string' || typeof event.messageID !== 'string' || !event.messageID) return;
       const entry = state(event.sessionID);
       if (entry && entry.messageID !== event.messageID) {
-        entry.messageID = event.messageID; entry.used = false;
+        entry.messageID = event.messageID; entry.used = false; entry.compacted = false; entry.nativeCompaction = false; entry.started = false; entry.unsafe = false;
+      }
+    },
+    lifecycle(event,failure) {
+      const data=event.data??event.properties??{};
+      const entry=states.get(data.sessionID??data.sessionId??failure?.sessionID);
+      if(!entry)return;
+      if(event.type==='session.execution.started')entry.started=true;
+      if(event.type.startsWith('session.compaction.'))entry.nativeCompaction=true;
+      if(failure&&['cyber','policy','permission'].includes(failure.issue))entry.unsafe=true;
+      if(['session.execution.succeeded','session.execution.interrupted','session.execution.failed'].includes(event.type)){
+        const wasStarted=entry.started;
+        entry.started=false;
+        // Compaction is admitted only after an observed terminal execution, once per prompt,
+        // never after a safety refusal or a prior native compaction attempt.
+        if(failure?.issue==='context'&&wasStarted&&!entry.unsafe&&!entry.nativeCompaction&&!entry.compacted&&store.safe().actions.context==='compact'&&typeof ctx.session?.compact==='function'&&!controller.signal.aborted){
+          entry.compacted=true;
+          void (async()=>{
+            try{
+              await ctx.session.compact({sessionID:failure.sessionID,delivery:'queue'},{signal:controller.signal});
+              record({sessionID:failure.sessionID,issue:'context',kind:'context',action:'compact',event:'recovery.compaction.admitted'});
+            }catch{
+              if(!controller.signal.aborted)record({sessionID:failure.sessionID,issue:'context',kind:'context',action:'compact',event:'recovery.compaction.unavailable'});
+            }
+          })();
+        }
       }
     },
     restrict(event) {
       if (active.has(event.sessionID)) for (const key of Object.keys(event.tools ?? {})) delete event.tools[key];
     },
     async review(failure) {
-      if (!ready || controller.signal.aborted || store.safe().actions[failure.issue] !== 'review') return;
+      if (!ready || !['cyber','policy'].includes(failure.issue) || controller.signal.aborted || store.safe().actions[failure.issue] !== 'review') return;
       const id = failure.sessionID;
       const entry = states.get(id);
       if (!entry?.messageID || entry.used || active.has(id)) return;
@@ -98,11 +123,22 @@ export default {
     const store=settingsStore(), record=logger();
     const controller=new AbortController(), registrations=[];
     const drafts=draftManager(ctx,controller,record,store);
-    if(typeof ctx.session?.generate==='function'){
+    if(typeof ctx.session?.hook==='function'){
+      try{
+        registrations.push(await ctx.session.hook('retry',event=>{
+          const decision=nativeRetryDecision(event,store.safe());
+          if(decision===event.decision)return;
+          event.decision=decision;
+          const failure=parseFailure({type:'session.step.failed',data:{sessionID:event.sessionID,error:event.error}});
+          if(failure)record({...failure,action:'retry',event:'recovery.retry',attempt:event.attempt,retry:decision.retry,...(decision.retry?{delay:decision.delay}:{})});
+        }));
+      }catch{}
       try{
         registrations.push(await ctx.session.hook('prompt',drafts.admission));
-        registrations.push(await ctx.session.hook('generate',drafts.restrict));
-        drafts.enable();
+        if(typeof ctx.session.generate==='function'){
+          registrations.push(await ctx.session.hook('generate',drafts.restrict));
+          drafts.enable();
+        }
       }catch{}
     }
     if(ctx.rpc?.register){
@@ -121,10 +157,11 @@ export default {
       try{
         for await(const event of ctx.event.subscribe({signal:controller.signal})){
           const failure=parseFailure(event);
+          drafts.lifecycle(event,failure);
           if(!failure)continue;
           const action=store.safe().actions[failure.issue];
           if(action==='none')continue;
-          record({...failure,action});
+          record({...failure,action,...(action==='diagnose'?{recommendation:recommendations[failure.issue]}:{})});
           if(action==='review'&&event.type==='session.execution.failed')void drafts.review(failure);
         }
       }catch{}
@@ -139,8 +176,8 @@ export default {
       if(!failure)return;
       const action=store.safe().actions[failure.issue];
       if(action==='none')return;
-      record({...failure,action});
-      if(action==='review'&&unique(failure.sessionID+':'+failure.issue)){
+      record({...failure,action,...(action==='diagnose'?{recommendation:recommendations[failure.issue]}:{})});
+      if(action!=='none'&&unique(failure.sessionID+':'+failure.issue)){
         try{await client?.tui?.showToast?.({body:{title:'Session Recovery',message:failure.issue+' · '+action+' (V1: diagnostic only)',variant:'warning',duration:8000}});}catch{}
       }
     }};

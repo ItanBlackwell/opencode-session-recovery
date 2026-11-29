@@ -11,7 +11,7 @@ try{
   & $exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'installer\Install.ps1')
   if($LASTEXITCODE -ne 0){throw 'Fresh install failed'}
   $p=Get-Content -LiteralPath (Join-Path $target 'package.json') -Raw | ConvertFrom-Json
-  if($p.name -ne 'opencode-session-recovery' -or $p.version -ne '0.1.3'){throw 'Installed manifest mismatch'}
+  if($p.name -ne 'opencode-session-recovery' -or $p.version -ne '0.1.4'){throw 'Installed manifest mismatch'}
   foreach($file in @('dist\server.mjs','dist\gui-experimental.cjs','installer\Update.ps1','installer\Common.ps1','LICENSE-Temp-Sanitize.txt')){
     if((Get-FileHash -LiteralPath (Join-Path $target $file)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $root $file)).Hash){throw "Installed file mismatch: $file"}
   }

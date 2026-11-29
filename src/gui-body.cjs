@@ -19,7 +19,10 @@ const issueCodes={
   server:'HTTP 5xx',
   rate:'HTTP 429 · rate_limit_exceeded',
   auth:'HTTP 401 / 403 · invalid_api_key',
-  quota:'insufficient_quota · quota_exceeded'
+  quota:'insufficient_quota · quota_exceeded',
+  context:'context_length_exceeded',
+  tool:'tool.execution',
+  permission:'permission.rejected'
 };
 exports.default=Plugin.define({
   i18n,
@@ -48,12 +51,12 @@ exports.default=Plugin.define({
         try{
           const policy=normalizeSettings(await client().settings({}));
           const action=policy.actions[failure.issue];
-          if(!active||action!=='review'||!unique(failure.sessionID+':'+failure.issue))return;
-          ctx.toast.show({title:t('title')+': '+title(failure.issue),description:t('reviewHelp')+' · '+failure.sessionID+' · session-recovery/drafts/',variant:'error',persistent:['cyber','policy'].includes(failure.issue),duration:8000});
+          if(!active||!action||action==='none'||!unique(failure.sessionID+':'+failure.issue+':'+action))return;
+          ctx.toast.show({title:t('title')+': '+title(failure.issue),description:(action==='review'?t('reviewHelp')+' · session-recovery/drafts/':action==='diagnose'?t(recommendations[failure.issue]):action==='retry'?t('retryHelp'):action==='compact'?t('compactHelp'):t('notify'))+' · '+failure.sessionID,variant:'error',persistent:['cyber','policy'].includes(failure.issue),duration:8000});
         }catch{}
       };
       const stops=[];
-      for(const type of ['session.execution.failed','session.step.failed'])try{stops.push(data.on(type,handler));}catch{}
+      for(const type of ['session.execution.failed','session.step.failed','session.tool.failed','session.compaction.failed'])try{stops.push(data.on(type,handler));}catch{}
       onCleanup(()=>{active=false;for(const stop of stops)if(typeof stop==='function')stop();});
     });
     let notified=null,alive=true,polling=false;
@@ -118,7 +121,7 @@ exports.default=Plugin.define({
       const Button=(label,fn,disabled=()=>false,variant)=>make(ui.Button,{size:'small',variant,get disabled(){return disabled();},onClick:fn,get children(){return t(label);}});
       const selectAction=key=>make(ui.SettingsRow,{
         id:key,get title(){return title(key);},
-        get description(){return issueCodes[key];},
+        get description(){const action=config()?.actions[key];const help=action==='review'?t('reviewHelp'):action==='retry'?t('retryHelp'):action==='compact'?t('compactHelp'):action==='diagnose'?t(recommendations[key]):'';return [issueCodes[key],help].filter(Boolean).join(' · ');},
         get children(){return make(ui.Select,{
           get label(){return title(key);},get disabled(){return busy();},
           get value(){return config()?.actions[key]??'none';},
@@ -143,7 +146,7 @@ exports.default=Plugin.define({
         get actions(){return make(Show,{get when(){return dirty();},get children(){return [Button('common.cancel',cancel,busy),Button('common.save',()=>void save(),()=>busy()||!dirty(),'contrast')];}});},
         get children(){return [
           make(Show,{get when(){return error();},get children(){return make(ui.SettingsSection,{get children(){return make(ui.SettingsRow,{get title(){return t('common.requestFailed');},get children(){return Button('common.retry',()=>void load(),busy);}});}});}}),
-          make(Show,{get when(){return config();},get fallback(){return !error()&&ui.Loader?make(ui.Loader,{}):undefined;},get children(){return make(ui.SettingsSection,{get title(){return t('errorHandling');},get description(){return t('reviewHelp')+' · session-recovery/drafts/';},get children(){return issueKeys.map(selectAction);}});}}),
+          make(Show,{get when(){return config();},get fallback(){return !error()&&ui.Loader?make(ui.Loader,{}):undefined;},get children(){return make(ui.SettingsSection,{get title(){return t('errorHandling');},get children(){return issueKeys.map(selectAction);}});}}),
           make(ui.SettingsSection,{get title(){return t('updates')+' · v'+metadata.version;},get children(){return [
             make(ui.SettingsRow,{id:'updates',get title(){return t('updates');},get description(){return t('helpUpdate');},get children(){return make(ui.Select,{get label(){return t('updates');},get disabled(){return updateDisabled();},get value(){return updates()?.mode??'notify';},get options(){return [{value:'notify',label:t('notify')},{value:'auto',label:t('automatic')},{value:'manual',label:t('manual')}];},onChange:mode=>void update(c=>c.setMode({mode}))});}}),
             make(ui.SettingsRow,{get title(){return updateDescription()||t('updates');},get children(){return [
