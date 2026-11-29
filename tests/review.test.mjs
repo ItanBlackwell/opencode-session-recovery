@@ -29,7 +29,7 @@ async function fixture(run,options={}){
 function reviewConfig(){const c=defaults();c.actions.cyber='review';return c;}
 test('default no-op does not log, generate, or modify native retry',async()=>fixture(async({emit,admit,calls,drafts,root,hooks})=>{
   admit();emit(cyber());await tick();assert.equal(calls.length,0);assert.equal(drafts().length,0);assert.equal(existsSync(join(root,'session-recovery','events.jsonl')),false);
-  const decision={retry:true,delay:10},event={error:'cyber_policy',decision,attempt:0};hooks.get('retry')(event);assert.equal(event.decision,decision);
+  assert.equal(hooks.has('retry'),false);
 }));
 test('changing saved settings applies without restart',async()=>fixture(async({emit,admit,calls,store})=>{
   admit();emit(cyber());await tick();assert.equal(calls.length,0);
@@ -42,7 +42,7 @@ test('review needs an admitted user prompt, is tool-free and runs once per promp
   admit('s','m1');emit(cyber());await tick();assert.equal(calls.length,1);
   admit('s','m2');emit(cyber());await tick();assert.equal(calls.length,2);
 },{config:reviewConfig()}));
-test('terminal cyber failures only, parallel sessions independent',async()=>fixture(async({emit,admit,calls})=>{
+test('only terminal failures of selected categories, parallel sessions independent',async()=>fixture(async({emit,admit,calls})=>{
   admit('s');admit('a');admit('b');
   emit({...cyber(),type:'session.step.failed'});
   emit({type:'session.execution.failed',data:{sessionID:'s',error:{code:'content_filter'}}});
@@ -55,8 +55,11 @@ test('review failure is not retried',async()=>fixture(async({emit,admit,calls,dr
 test('unavailable generate hook fails closed',async()=>fixture(async({emit,admit,calls})=>{
   admit();emit(cyber());await tick();assert.equal(calls.length,0);
 },{config:reviewConfig(),failHook:'generate'}));
-test('log-only creates category metadata, never sends a prompt',async()=>fixture(async({emit,admit,calls,root})=>{
-  admit();emit(cyber());await tick();assert.equal(calls.length,0);
-  const log=JSON.parse(readFileSync(join(root,'session-recovery','events.jsonl'),'utf8').trim());
-  assert.equal(log.issue,'cyber');assert.equal(log.action,'log');assert.equal('error' in log,false);
-},{config:{...defaults(),actions:{...defaults().actions,cyber:'log'}}}));
+test('every selected category requests at most one review; native retries remain untouched',async()=>fixture(async({emit,admit,calls,root,hooks})=>{
+  const cases=[['cyber_policy','cyber'],['content_filter','policy'],['ECONNRESET','network'],[{status:503},'server'],[{status:429},'rate'],[{status:401},'auth'],['insufficient_quota','quota'],[{},'unknown']];
+  for(const [error,issue] of cases){admit(issue);const event={type:'session.execution.failed',data:{sessionID:issue,error}};emit(event);emit(event);}
+  await tick();
+  assert.equal(calls.length,cases.length);
+  for(const call of calls)assert.ok(call.prompt.includes('Reported issue category: '+call.sessionID));
+  assert.equal(hooks.has('retry'),false);
+},{config:{actions:Object.fromEntries(Object.keys(defaults().actions).map(key=>[key,'review']))}}));

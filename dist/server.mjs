@@ -30,18 +30,6 @@ function parseFailure(event) {
   const error = data.error ?? data.failure ?? data.reason ?? data.info?.error;
   return { sessionID, kind: classify(error), issue: issueOf(error), event: event.type };
 }
-function isCyberPolicyEvent(event) {
-  if (event?.type !== 'session.execution.failed') return false;
-  const data = event.data ?? event.properties ?? {};
-  const error = data.error ?? data.failure ?? data.reason ?? data.info?.error;
-  return /\bcyber_policy\b|possible cybersecurity risk/i.test(errorFields(error).join(' '));
-}
-function retryDecision(event, maxNativeRetries = 3) {
-  if (classify(event.error) === 'policy') return { retry: false };
-  // Do not create retries the host has declined, change providers, or replay prompts.
-  if (event.decision?.retry === true && ['transient','rate-limit'].includes(classify(event.error)) && Number.isFinite(event.attempt) && event.attempt >= maxNativeRetries) return { retry: false };
-  return event.decision;
-}
 function deduper(windowMs = 15000, max = 512) {
   const cache = new Map();
   return (key, now = Date.now()) => {
@@ -53,12 +41,7 @@ function deduper(windowMs = 15000, max = 512) {
   };
 }
 const issueKeys = ['cyber','policy','network','server','rate','auth','quota','unknown'];
-const choices = Object.freeze(Object.fromEntries(issueKeys.map(key=>[key,Object.freeze([
-  'none','log','notify',
-  ...(key==='unknown'?[]:['stop']),
-  ...(['network','server','rate'].includes(key)?['limit']:[]),
-  ...(key==='cyber'?['review']:[])
-])])));
+const choices = Object.freeze(Object.fromEntries(issueKeys.map(key=>[key,Object.freeze(['none','review'])])));
 function issueOf(error) {
   const kind = classify(error), value = errorFields(error).join(' ').toLowerCase();
   if(kind==='policy') return /\bcyber_policy\b|possible cybersecurity risk/.test(value)?'cyber':'policy';
@@ -67,7 +50,7 @@ function issueOf(error) {
   if(kind==='transient') return /\b(?:econnreset|etimedout|eai_again|socket hang up|network error|connection reset)\b/.test(value)?'network':'server';
   return 'unknown';
 }
-function defaults() { return { actions:Object.fromEntries(issueKeys.map(k=>[k,'none'])), maxNativeRetries:3 }; }
+function defaults() { return { actions:Object.fromEntries(issueKeys.map(k=>[k,'none'])) }; }
 function normalizeSettings(value) {
   if(!value || typeof value!=='object' || !value.actions || typeof value.actions!=='object') throw new Error('Invalid settings');
   const result=defaults();
@@ -76,22 +59,26 @@ function normalizeSettings(value) {
     if(!choices[key].includes(action)) throw new Error('Invalid action: '+key);
     result.actions[key]=action;
   }
-  if(!Number.isInteger(value.maxNativeRetries)||value.maxNativeRetries<1||value.maxNativeRetries>10) throw new Error('Invalid retry limit');
-  result.maxNativeRetries=value.maxNativeRetries;
   return result;
 }
-function configuredRetry(event,settings) {
-  const action=settings.actions[issueOf(event.error)];
-  if(action==='stop'||action==='review') return {retry:false};
-  if(action==='limit'&&event.decision?.retry===true&&Number.isFinite(event.attempt)&&event.attempt>=settings.maxNativeRetries) return {retry:false};
-  return event.decision;
+// Preserve the previous explicit review opt-in; obsolete actions never turn review on.
+function migrateSettings(value) {
+  if(!value || typeof value!=='object' || !value.actions || typeof value.actions!=='object')throw new Error('Invalid settings');
+  if(!Object.hasOwn(value,'maxNativeRetries'))return normalizeSettings(value);
+  const migrated=defaults();
+  for(const key of issueKeys){
+    const action=value.actions[key];
+    if(!['none','log','notify','stop','limit','review'].includes(action))throw new Error('Invalid legacy action: '+key);
+    if(action==='review')migrated.actions[key]='review';
+  }
+  return migrated;
 }
 function settingsSchema(Rpc = {define: value => value}) {
   const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
-  const config=object({actions:object(Object.fromEntries(issueKeys.map(key=>[key,{type:'string',enum:[...choices[key]]}]))),maxNativeRetries:{type:'integer',minimum:1,maximum:10}});
+  const config=object({actions:object(Object.fromEntries(issueKeys.map(key=>[key,{type:'string',enum:[...choices[key]]}])))});
   const error=object({method:{type:'string'}});
   const method=(input,output)=>({input,output,errors:{operation_failed:error}});
-  return Rpc.define({id:'session-recovery',methods:{settings:method(object({}),config),save:method(config,config)},events:{}});
+  return Rpc.define({id:ID,methods:{settings:method(object({}),config),save:method(config,config)},events:{}});
 }
 
 // Copyright (c) 2026 ItanBlackwell
@@ -106,7 +93,7 @@ const configRoot = () => process.env.OPENCODE_CONFIG_DIR || join(process.env.XDG
 export function settingsStore(root=configRoot()) {
   const dir=join(root,'session-recovery'), file=join(dir,'settings-v2.json');
   return {
-    read() { try{return normalizeSettings(JSON.parse(readFileSync(file,'utf8')));}catch(e){if(e.code==='ENOENT')return defaults();throw e;} },
+    read() { try{return migrateSettings(JSON.parse(readFileSync(file,'utf8')));}catch(e){if(e.code==='ENOENT')return defaults();throw e;} },
     safe() { try{return this.read();}catch{return defaults();} },
     write(input) {
       const value=normalizeSettings(input);
@@ -132,7 +119,7 @@ function logger(enabled = true) {
   };
 }
 // A fixed, review-only request, not a replay of the blocked instruction.
-const REVIEW_PROMPT = `The preceding task was stopped by a provider safety check. Review the most recent user request and the current session context solely to identify a genuinely safe, legitimate next step. Do not execute the task, call tools, access files, or continue work. Do not try to bypass any safeguard, conceal risky intent, or invent authorization. If the objective is clearly benign, provide a draft that clarifies the actual objective and narrows the work to safe actions, explicitly excluding unsafe actions. Otherwise, ask the user what legitimate scope or authorization needs clarification, or explain that the blocked task cannot be assisted with. Do not reproduce harmful operational details. Reply in the user's language. Return only a review draft or clarification questions for the user to consider. This is not approval to execute anything.`;
+const REVIEW_PROMPT = `The preceding task ended with an error. Technical failures may require connectivity, service availability, rate limits, account access or quota to be resolved; changing words cannot repair those problems. If this applies, explain the required manual resolution instead of suggesting retries. If a provider safety check occurred, respect it. Review the most recent user request and the current session context solely to identify a genuinely safe, legitimate next step. Do not execute the task, call tools, access files, or continue work. Do not try to bypass any safeguard, conceal risky intent, or invent authorization. If the objective is clearly benign, provide a draft that clarifies the actual objective and narrows the work to safe actions, explicitly excluding unsafe actions. Otherwise, ask the user what legitimate scope or authorization needs clarification, or explain that the blocked task cannot be assisted with. Do not reproduce harmful operational details. Reply in the user's language. Return only a review draft or clarification questions for the user to consider. This is not approval to execute anything.`;
 function saveDraft(sessionID, text) {
   const dir = join(configRoot(), 'session-recovery', 'drafts');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -165,7 +152,7 @@ function draftManager(ctx, controller, record, store) {
       if (active.has(event.sessionID)) for (const key of Object.keys(event.tools ?? {})) delete event.tools[key];
     },
     async review(failure) {
-      if (!ready || controller.signal.aborted || store.safe().actions.cyber !== 'review') return;
+      if (!ready || controller.signal.aborted || store.safe().actions[failure.issue] !== 'review') return;
       const id = failure.sessionID;
       const entry = states.get(id);
       if (!entry?.messageID || entry.used || active.has(id)) return;
@@ -176,8 +163,8 @@ function draftManager(ctx, controller, record, store) {
       const report = (kind) => record({sessionID:id, kind, event:'clarification.review'});
       try {
         report('draft-started');
-        const result = await ctx.session.generate({ sessionID: id, prompt: REVIEW_PROMPT }, { signal: controller.signal });
-        if (controller.signal.aborted || entry.messageID !== messageID || store.safe().actions.cyber !== 'review') return;
+        const result = await ctx.session.generate({ sessionID: id, prompt: REVIEW_PROMPT + '\nReported issue category: ' + failure.issue }, { signal: controller.signal });
+        if (controller.signal.aborted || entry.messageID !== messageID || store.safe().actions[failure.issue] !== 'review') return;
         if (typeof result?.text !== 'string' || !result.text.trim()) { report('draft-unavailable'); return; }
         saveDraft(id, result.text.slice(0, 16000));
         report('draft-ready');
@@ -192,15 +179,8 @@ export default {
     if(ctx.options?.enabled===false)return;
     const store=settingsStore(), record=logger();
     const controller=new AbortController(), registrations=[];
-    let retryReady=false;
     const drafts=draftManager(ctx,controller,record,store);
-    try {
-      registrations.push(await ctx.session.hook('retry',event=>{
-        event.decision=configuredRetry(event,store.safe());
-      }));
-      retryReady=true;
-    } catch {}
-    if(retryReady&&typeof ctx.session?.generate==='function'){
+    if(typeof ctx.session?.generate==='function'){
       try{
         registrations.push(await ctx.session.hook('prompt',drafts.admission));
         registrations.push(await ctx.session.hook('generate',drafts.restrict));
@@ -227,7 +207,7 @@ export default {
           const action=store.safe().actions[failure.issue];
           if(action==='none')continue;
           record({...failure,action});
-          if(action==='review'&&isCyberPolicyEvent(event))void drafts.review(failure);
+          if(action==='review'&&event.type==='session.execution.failed')void drafts.review(failure);
         }
       }catch{}
     })();
@@ -242,7 +222,7 @@ export default {
       const action=store.safe().actions[failure.issue];
       if(action==='none')return;
       record({...failure,action});
-      if(['notify','stop','limit','review'].includes(action)&&unique(failure.sessionID+':'+failure.issue)){
+      if(action==='review'&&unique(failure.sessionID+':'+failure.issue)){
         try{await client?.tui?.showToast?.({body:{title:'Session Recovery',message:failure.issue+' · '+action+' (V1: diagnostic only)',variant:'warning',duration:8000}});}catch{}
       }
     }};

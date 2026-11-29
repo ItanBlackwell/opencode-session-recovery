@@ -81,7 +81,7 @@ function draftManager(ctx, controller, record, store) {
       const report = (kind) => record({sessionID:id, kind, event:'clarification.review'});
       try {
         report('draft-started');
-        const result = await ctx.session.generate({ sessionID: id, prompt: REVIEW_PROMPT }, { signal: controller.signal });
+        const result = await ctx.session.generate({ sessionID: id, prompt: REVIEW_PROMPT + '\nReported issue category: ' + failure.issue }, { signal: controller.signal });
         if (controller.signal.aborted || entry.messageID !== messageID || store.safe().actions[failure.issue] !== 'review') return;
         if (typeof result?.text !== 'string' || !result.text.trim()) { report('draft-unavailable'); return; }
         saveDraft(id, result.text.slice(0, 16000));

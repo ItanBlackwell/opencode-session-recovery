@@ -10,7 +10,7 @@ test('Desktop settings registration and opt-in notifications',async()=>{
   const exported={};let config=defaults();
   const SettingsPage=Symbol('settings'),Command=Symbol('command');
   const modules={
-    '@opencode/plugin/gui':{Plugin:{define:x=>x},SettingsPage,Command,Ipc:{define:x=>x}},
+    '@opencode/plugin/gui':{Plugin:{define:x=>x},SettingsPage,Command,Ipc:{define:x=>{assert.ok(x.id==='opencode-session-recovery'||x.id.startsWith('opencode-session-recovery.'));return x;}}},
     '@opencode/plugin/rpc':{Rpc:{define:x=>x}},
     effect:{Schema:{Struct:x=>x,String:'string',Number:'number',NullOr:x=>x}},
     'solid-js':{createEffect:fn=>fn(),onCleanup:fn=>cleanups.push(fn)},
@@ -25,18 +25,18 @@ test('Desktop settings registration and opt-in notifications',async()=>{
     ui:{SettingsLayout(){},SettingsRow(){},Select(){},Button(){}},
     t:key=>plugin.i18n.ru[key]??key,
     servers:{get:()=>({data})},
-    client:{rpc:()=>({settings:async()=>config})},
+    client:{rpc:(token)=>{assert.equal(token.id,'opencode-session-recovery');return {settings:async()=>config};}},
     toast:{show:value=>toasts.push(value)},
     main:()=>({get:async()=>({mode:'manual',state:'current'})}),
     add:(token,factory)=>pages.push({token,value:factory()}),
   };
   plugin.setup(ctx);
   const page=pages.find(p=>p.token===SettingsPage).value;
-  assert.equal(page.id,'session-recovery');assert.equal(page.title,'Восстановление сессий');assert.equal(page.entries.length,10);
+  assert.equal(page.id,'session-recovery');assert.equal(page.title,'Восстановление сессий');assert.equal(page.entries.length,9);assert.equal(page.entries.find(x=>x.id==='network').title,'Проблема с интернет-соединением');
   const event={type:'session.execution.failed',data:{sessionID:'s',error:{code:'cyber_policy'}}};
   await handlers.get(event.type)(event);assert.equal(toasts.length,0);
-  config={...config,actions:{...config.actions,cyber:'notify'}};
+  config={...config,actions:{...config.actions,cyber:'review'}};
   await handlers.get(event.type)(event);await handlers.get(event.type)(event);
-  assert.equal(toasts.length,1);assert.equal(toasts[0].persistent,true);assert.match(toasts[0].description,/Уведомлять/);
+  assert.equal(toasts.length,1);assert.equal(toasts[0].persistent,true);assert.match(toasts[0].description,/Подготовить черновик для ручной проверки/);
   for(const cleanup of cleanups)cleanup();assert.equal(handlers.size,0);
 });
